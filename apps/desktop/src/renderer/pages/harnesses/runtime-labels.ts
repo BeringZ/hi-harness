@@ -1,4 +1,4 @@
-import type { RuntimeKind } from '@hi-harness/contracts';
+import type { InstallableHarnessKind } from '@hi-harness/contracts';
 
 export const runtimeDisplayOrder = [
   'codex',
@@ -8,9 +8,10 @@ export const runtimeDisplayOrder = [
   'openclaw',
   'opencode',
   'gemini',
+  'qwen-code',
   'dsh',
   'kimi',
-] as const satisfies readonly RuntimeKind[];
+] as const satisfies readonly InstallableHarnessKind[];
 
 export const harnessLabels = {
   dsh: 'DeepSeek Harness',
@@ -21,10 +22,11 @@ export const harnessLabels = {
   opencode: 'OpenCode',
   antigravity: 'Antigravity',
   gemini: 'Gemini CLI',
+  'qwen-code': 'Qwen Code',
   kimi: 'Kimi Code CLI',
 };
 
-export const runtimeIcons: Partial<Record<keyof typeof harnessLabels, string>> = {
+export const runtimeIcons: Record<keyof typeof harnessLabels, string> = {
   dsh: './source-deepseek.svg',
   pi: './source-pi.svg',
   codex: './source-codex.png',
@@ -33,9 +35,11 @@ export const runtimeIcons: Partial<Record<keyof typeof harnessLabels, string>> =
   opencode: './source-opencode.png',
   antigravity: './source-antigravity.svg',
   gemini: './source-gemini.svg',
+  'qwen-code': './source-qwen.svg',
+  kimi: './source-kimi.svg',
 };
 
-const runtimeSearchAliases: Partial<Record<RuntimeKind, string[]>> = {
+const runtimeSearchAliases: Partial<Record<InstallableHarnessKind, string[]>> = {
   codex: ['openai', 'chatgpt'],
   'claude-code': ['anthropic'],
   antigravity: ['google'],
@@ -47,7 +51,7 @@ const runtimeSearchAliases: Partial<Record<RuntimeKind, string[]>> = {
 export function runtimeSearch(query: string) {
   const normalize = (text: string) => text.toLowerCase().replace(/[\s_-]/g, '');
   const term = normalize(query);
-  function matches(kind: keyof typeof harnessLabels, fields: (string | undefined)[] = []) {
+  function matches(kind: InstallableHarnessKind, fields: (string | undefined)[] = []) {
     return (
       normalize(kind).includes(term) ||
       normalize(harnessLabels[kind]).includes(term) ||

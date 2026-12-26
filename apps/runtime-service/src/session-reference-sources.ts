@@ -38,7 +38,7 @@ interface ReaderSetup {
 
 interface Registration<D> {
   label: string;
-  iconUrl?: string;
+  iconUrl: string;
   access: 'profile' | 'hostFiles';
   projects?: true;
   pageSize?: number;
@@ -167,6 +167,7 @@ const registry: {
   },
   kimi: {
     label: 'Kimi Code CLI',
+    iconUrl: '/source-kimi.svg',
     access: 'profile',
     enabled: (_, nativeHistory) => nativeHistory,
     available: ({ options }, setup) => hasCommand('kimi', options, setup),
@@ -223,6 +224,14 @@ const registry: {
       });
     },
   },
+  'qwen-code': {
+    label: 'Qwen Code',
+    iconUrl: '/source-qwen.svg',
+    access: 'profile',
+    // Qwen Code native session transcript references are not implemented yet.
+    enabled: () => false,
+    open: async ({ options }) => createHarness('qwen-code', options),
+  },
   openclaw: {
     label: 'OpenClaw',
     iconUrl: '/source-openclaw.svg',
@@ -264,12 +273,7 @@ export function referenceSource<K extends Driver['kind']>(
       throw error;
     }
   };
-  const source = {
-    id: driver.kind + ':' + profileId,
-    label,
-    ...(iconUrl && { iconUrl }),
-    searchable: true,
-  };
+  const source = { id: driver.kind + ':' + profileId, label, iconUrl, searchable: true };
   const open: Source['open'] = (context) => registration.open(driver, setup, context);
   if (projects) return { ...source, isAvailable, open };
   const flat = { ...source, profileId, crossProfile: true };

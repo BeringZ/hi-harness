@@ -14,7 +14,7 @@ import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { devNull, homedir } from 'node:os';
-import { delimiter, dirname, isAbsolute, join } from 'node:path';
+import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
 import {
   hashLocalFile,
   localFileRevision,
@@ -28,6 +28,7 @@ import {
   isLocalRegularFile,
   isPrivateTempDirectoryError,
   listDirectories,
+  listRegularFiles,
 } from '@hi-harness/fs';
 import { createHarness, selectedHarnesses } from '@hi-harness/harness-adapter';
 import {
@@ -46,6 +47,7 @@ import {
   systemTool,
 } from './codex.js';
 import { antigravityRelease, antigravityCliVersion } from './antigravity.js';
+import { kimiRelease, kimiCliVersion } from './kimi.js';
 import {
   installEnvironment,
   npmMetadataTimeoutMs,
@@ -64,22 +66,72 @@ import type { RuntimeLaunchInput } from '../launch/control.js';
 const exec = promisify(execFile);
 const windows = process.platform === 'win32';
 const platform = (windows ? 'windows' : process.platform) + '-' + process.arch;
+const qwenConfigFiles = [
+  'settings.json',
+  'oauth_creds.json',
+  'google_accounts.json',
+  'mcp-oauth-tokens.json',
+  'mcp-oauth-tokens-v2.json',
+  'extension-secrets-v1.json',
+  'subscription_credentials.json',
+] as const;
+function qwenConfigFilePaths(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): string[] {
+  const dir = resolve(env.QWEN_HOME?.trim() || join(homedir(), '.qwen'));
+  return qwenConfigFiles.map((name) => join(dir, name));
+}
+async function kimiConfigFilePaths(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): Promise<string[]> {
+  const home = (windows ? env.USERPROFILE : env.HOME)?.trim() || homedir();
+  const kimiCodeDir = resolve(env.KIMI_CODE_HOME?.trim() || join(home, '.kimi-code'));
+  const legacyDir = resolve(env.KIMI_SHARE_DIR?.trim() || join(home, '.kimi'));
+  const [currentCreds, legacyCreds] = await Promise.all([
+    listRegularFiles(join(kimiCodeDir, 'credentials')),
+    listRegularFiles(join(legacyDir, 'credentials')),
+  ]);
+  return [
+    join(kimiCodeDir, 'config.toml'),
+    join(kimiCodeDir, 'region'),
+    ...currentCreds
+      .filter((name) => name.endsWith('.json'))
+      .sort()
+      .map((name) => join(kimiCodeDir, 'credentials', name)),
+    join(legacyDir, 'config.toml'),
+    join(legacyDir, 'config.json'),
+    ...legacyCreds
+      .filter((name) => name.endsWith('.json'))
+      .sort()
+      .map((name) => join(legacyDir, 'credentials', name)),
+  ];
+}
 /** Identify both the executable and the installed script behind a Node launcher. */
 export async function acpEntryIdentity(
   entry: { command: string; args: readonly string[]; version: string } | undefined,
+  options: {
+    kind?: InstallKind;
+    env?: Readonly<Record<string, string | undefined>>;
+  } = {},
 ) {
   if (!entry) return null;
   const files = [entry.command, ...entry.args.filter(isAbsolute)];
+  if (options.kind === 'qwen-code') files.push(...qwenConfigFilePaths(options.env));
+  if (options.kind === 'kimi') files.push(...(await kimiConfigFilePaths(options.env)));
   const revisions = await Promise.all(files.map(localFileRevision));
   return JSON.stringify([entry.command, entry.args, entry.version, revisions]);
 }
 
 export type InstallKind = InstallableHarnessKind;
-export type DiscoverableHarnessKind = InstallKind | 'kimi';
 // Keep the original four installable statuses while including optional drivers selected by the distribution.
 export const harnessKinds = installableHarnessKinds.filter(
   (kind) =>
-    (kind !== 'dsh' && kind !== 'antigravity' && kind !== 'claude-code' && kind !== 'gemini') ||
+    (kind !== 'dsh' &&
+      kind !== 'antigravity' &&
+      kind !== 'claude-code' &&
+      kind !== 'gemini' &&
+      kind !== 'qwen-code' &&
+      kind !== 'kimi') ||
     selectedHarnesses().includes(kind),
 );
 type ManagedInstallKind = Exclude<InstallKind, 'codex'>;
@@ -88,16 +140,27 @@ export function claudeCodeLoginCommand(entry: Entry) {
   const command = [entry.command, ...entry.args].map(shellArgument).join(' ');
   return (windows ? '& ' : '') + command + ' auth login';
 }
+export function qwenCodeSignInCommand(entry: Entry) {
+  const command = [entry.command, ...entry.args].map(shellArgument).join(' ');
+  return (windows ? '& ' : '') + command;
+}
+export function kimiLoginCommand(entry: Entry, region?: 'mainland-cn' | 'global') {
+  const command = [entry.command, ...entry.args].map(shellArgument).join(' ');
+  const suffix = region === 'global' ? ' login --region global' : ' login';
+  return (windows ? '& ' : '') + command + suffix;
+}
 
 const direct = (command: string): Entry => ({ command, args: [] });
-const executableNames = (kind: DiscoverableHarnessKind): readonly string[] =>
+const executableNames = (kind: InstallKind): readonly string[] =>
   kind === 'antigravity'
     ? ['agy', 'antigravity']
     : kind === 'claude-code'
       ? ['claude']
       : kind === 'opencode'
         ? ['opencode', 'opencode2']
-        : [kind];
+        : kind === 'qwen-code'
+          ? ['qwen']
+          : [kind];
 const versions: Record<ManagedInstallKind, string> = {
   dsh: '0.2.2-rc.5',
   pi: '1.5.2',
@@ -107,6 +170,8 @@ const versions: Record<ManagedInstallKind, string> = {
   openclaw: '2026.10.9',
   antigravity: antigravityCliVersion,
   gemini: '0.73.0',
+  'qwen-code': '0.30.9',
+  kimi: kimiCliVersion,
 };
 const piHashes: Record<string, string> = {
   'darwin-arm64': '56b5e194d485ced555667b8ba3276157a8272e9ecde9e001e428af80985bdd9b',
@@ -161,6 +226,7 @@ async function isHarnessExecutableFile(command: string) {
 
 function managedEntry(kind: ManagedInstallKind, root: string): Entry {
   if (kind === 'antigravity') return direct(join(root, windows ? 'agy.exe' : 'antigravity'));
+  if (kind === 'kimi') return direct(join(root, windows ? 'kimi.exe' : 'kimi'));
   if (kind === 'pi') return direct(join(root, 'pi', windows ? 'pi.exe' : 'pi'));
   if (kind === 'opencode') return openCodeEntry(root);
   if (kind === 'claude-code') return claudeCodeEntry(root);
@@ -169,7 +235,9 @@ function managedEntry(kind: ManagedInstallKind, root: string): Entry {
       ? '@deepseek-ai/dsh/lib/bin.js'
       : kind === 'gemini'
         ? '@google/gemini-cli/bundle/gemini.js'
-        : 'openclaw/openclaw.mjs';
+        : kind === 'qwen-code'
+          ? '@qwen-code/qwen-code/cli-entry.js'
+          : 'openclaw/openclaw.mjs';
   return {
     command: join(root, 'runtime', 'node_modules', 'node', 'bin', windows ? 'node.exe' : 'node'),
     args: [join(root, 'node_modules', script)],
@@ -192,14 +260,7 @@ const curlDownload = [
   '2',
 ];
 
-async function fetchArchive(
-  progress: InstallProgress,
-  url: string,
-  archive: string,
-  hash: string,
-  algorithm: 'sha256' | 'sha512',
-  encoding: 'hex' | 'base64' = algorithm === 'sha256' ? 'hex' : 'base64',
-) {
+async function downloadArchive(progress: InstallProgress, url: string, archive: string) {
   progress.phase('downloading', 'package');
   const child = spawn(
     systemTool('curl'),
@@ -220,6 +281,17 @@ async function fetchArchive(
   } finally {
     await stop();
   }
+}
+
+async function fetchArchive(
+  progress: InstallProgress,
+  url: string,
+  archive: string,
+  hash: string,
+  algorithm: 'sha256' | 'sha512',
+  encoding: 'hex' | 'base64' = algorithm === 'sha256' ? 'hex' : 'base64',
+) {
+  await downloadArchive(progress, url, archive);
   progress.phase('installing', 'verifying');
   if ((await hashLocalFile(archive, algorithm, encoding)) !== hash)
     throw new Error('harness_install_integrity');
@@ -383,7 +455,7 @@ export async function installPluginPackage(
 }
 
 function usesPrivateNode(kind: InstallKind) {
-  return kind === 'dsh' || kind === 'gemini' || kind === 'openclaw';
+  return kind === 'dsh' || kind === 'gemini' || kind === 'qwen-code' || kind === 'openclaw';
 }
 
 async function installPackage(
@@ -392,6 +464,21 @@ async function installPackage(
   scratch: string,
   progress: InstallProgress,
 ) {
+  if (kind === 'kimi') {
+    const release = kimiRelease(platform);
+    const archive = join(scratch, 'kimi-code.tar.gz');
+    await downloadArchive(progress, release.url, archive);
+    progress.phase('installing', 'extracting');
+    await exec(systemTool('tar'), ['-xzf', archive, '-C', stage, release.binary], {
+      env: installEnvironment(scratch),
+      windowsHide: true,
+    });
+    progress.phase('installing', 'verifying');
+    const executable = managedEntry('kimi', stage).command;
+    if ((await hashLocalFile(executable, 'sha256', 'hex')) !== release.sha256)
+      throw new Error('harness_install_integrity');
+    return;
+  }
   if (kind === 'antigravity') {
     const release = await antigravityRelease(platform);
     // Windows ships a single executable; Unix tarballs extract the `antigravity` binary.
@@ -451,7 +538,13 @@ async function installPackage(
       true,
     );
     const packageName =
-      kind === 'dsh' ? '@deepseek-ai/dsh' : kind === 'gemini' ? '@google/gemini-cli' : 'openclaw';
+      kind === 'dsh'
+        ? '@deepseek-ai/dsh'
+        : kind === 'gemini'
+          ? '@google/gemini-cli'
+          : kind === 'qwen-code'
+            ? '@qwen-code/qwen-code'
+            : 'openclaw';
     await installWith(managedEntry(kind, stage).command, stage, [
       packageName + '@' + versions[kind],
     ]);
@@ -491,16 +584,12 @@ export async function probeHarnessVersion(entry: Entry) {
   }
 }
 
-export async function probeHarness(
-  kind: DiscoverableHarnessKind,
-  entry: Entry,
-  signal?: AbortSignal,
-) {
+export async function probeHarness(kind: InstallKind, entry: Entry, signal?: AbortSignal) {
   const result = await inspectHarness(kind, entry, signal);
   return typeof result === 'string' ? result : undefined;
 }
 
-async function inspectHarness(kind: DiscoverableHarnessKind, entry: Entry, signal?: AbortSignal) {
+async function inspectHarness(kind: InstallKind, entry: Entry, signal?: AbortSignal) {
   try {
     if (signal?.aborted) return;
     if (kind === 'claude-code') {
@@ -525,26 +614,34 @@ async function inspectHarness(kind: DiscoverableHarnessKind, entry: Entry, signa
       kind === 'dsh' ||
       kind === 'antigravity' ||
       kind === 'gemini' ||
+      kind === 'qwen-code' ||
       kind === 'kimi'
     ) {
       return await withPrivateTempDirectory(async (cwd) => {
+        if (signal?.aborted) return;
         const env = installEnvironment(cwd);
         if (kind === 'dsh') {
           env.DSH_HOME = join(cwd, '.dsh');
           env.DSH_TELEMETRY_DISABLED = '1';
         }
         const harness = createHarness(kind, {
+          ...(kind === 'kimi' && { probeOnly: true }),
           cwd,
           command: entry.command,
           commandArgs: entry.args,
           env,
         });
+        const stop = () => {
+          void harness.dispose().catch(() => {});
+        };
+        signal?.addEventListener('abort', stop, { once: true });
         try {
           const info = await harness.describe();
-          if (info.availability !== 'ready') return;
+          if (signal?.aborted || info.availability !== 'ready') return;
           // The dsh ACP agent reports its plugin version independently of the installed CLI.
           return kind === 'dsh' ? await cliVersion(entry, cwd, env) : info.version;
         } finally {
+          signal?.removeEventListener('abort', stop);
           await harness.dispose();
         }
       });
@@ -770,11 +867,8 @@ export function createHarnessInstallations(
       }),
     ]);
   }
-  async function* candidates(
-    kind: DiscoverableHarnessKind,
-    signal?: AbortSignal,
-  ): AsyncGenerator<Entry> {
-    if (kind === 'opencode' || kind === 'claude-code') {
+  async function* candidates(kind: InstallKind, signal?: AbortSignal): AsyncGenerator<Entry> {
+    if (kind === 'opencode' || kind === 'claude-code' || kind === 'kimi') {
       // Prefer the host's unqualified command, even when an earlier directory has only opencode2.
       const path = (process.env.PATH ?? '').split(delimiter).filter(isAbsolute);
       for (const name of executableNames(kind))
@@ -787,7 +881,7 @@ export function createHarnessInstallations(
         yield direct(entry.command);
       if (saved.lastVerified && isAbsolute(saved.lastVerified)) yield direct(saved.lastVerified);
       if (saved.fallback && isAbsolute(saved.fallback)) yield direct(saved.fallback);
-    } else if (kind !== 'kimi') {
+    } else {
       yield managedEntry(kind, root(kind));
       const otherVersions = (await listDirectories(tools))
         .filter((name) => {
@@ -813,6 +907,7 @@ export function createHarnessInstallations(
     const dirs = [
       ...(kind === 'opencode' ? [] : (process.env.PATH ?? '').split(delimiter)),
       ...(kind === 'opencode' ? [join(home, '.opencode/bin')] : []),
+      ...(kind === 'kimi' ? [join(home, '.kimi-code/bin')] : []),
       join(home, '.local/bin'),
       join(home, 'Library/pnpm'),
       join(home, '.bun/bin'),
@@ -842,6 +937,18 @@ export function createHarnessInstallations(
       }
       if (windows && kind === 'gemini') {
         const script = join(dir, 'node_modules/@google/gemini-cli/bundle/gemini.js');
+        if (await isLocalRegularFile(script))
+          for (const nodeDir of directories)
+            yield { command: join(nodeDir, 'node.exe'), args: [script] };
+      }
+      if (windows && kind === 'qwen-code') {
+        const script = join(dir, 'node_modules/@qwen-code/qwen-code/cli-entry.js');
+        if (await isLocalRegularFile(script))
+          for (const nodeDir of directories)
+            yield { command: join(nodeDir, 'node.exe'), args: [script] };
+      }
+      if (windows && kind === 'kimi') {
+        const script = join(dir, 'node_modules/@moonshot-ai/kimi-code/dist/main.mjs');
         if (await isLocalRegularFile(script))
           for (const nodeDir of directories)
             yield { command: join(nodeDir, 'node.exe'), args: [script] };
@@ -916,7 +1023,7 @@ export function createHarnessInstallations(
     refreshingProbes.clear();
   }
   function runFreshProbe(
-    kind: DiscoverableHarnessKind,
+    kind: InstallKind,
     entry: Entry,
     versionOnly: boolean,
     cacheKey: string,
@@ -931,6 +1038,7 @@ export function createHarnessInstallations(
       kind !== 'gemini' &&
       kind !== 'dsh' &&
       kind !== 'claude-code' &&
+      kind !== 'qwen-code' &&
       kind !== 'kimi'
         ? kind === 'codex'
           ? versionForStatus(entry.command)
@@ -963,13 +1071,13 @@ export function createHarnessInstallations(
     );
   }
   async function cachedProbe(
-    kind: DiscoverableHarnessKind,
+    kind: InstallKind,
     entry: Entry,
     versionOnly: boolean,
     signal?: AbortSignal,
   ) {
     const cacheKey = JSON.stringify([kind, versionOnly, entry.command, entry.args]);
-    const revision = await acpEntryIdentity({ ...entry, version: '' });
+    const revision = await acpEntryIdentity({ ...entry, version: '' }, { kind });
     const cached = verifiedProbes.get(cacheKey);
     if (cached && cached.revision === revision) {
       if (now() >= cached.expiresAt && !refreshingProbes.has(cacheKey)) {
@@ -984,7 +1092,7 @@ export function createHarnessInstallations(
     }
     return runFreshProbe(kind, entry, versionOnly, cacheKey, revision, signal);
   }
-  function probe(kind: DiscoverableHarnessKind, entry: Entry, signal?: AbortSignal) {
+  function probe(kind: InstallKind, entry: Entry, signal?: AbortSignal) {
     if (signal) return inspectHarness(kind, entry, signal);
     const key = JSON.stringify([kind, entry.command, entry.args]);
     const existing = probes.get(key);
@@ -1000,7 +1108,7 @@ export function createHarnessInstallations(
   let findingCodex: Promise<Found | undefined> | undefined;
   let inspectingCodex: Promise<Found | undefined> | undefined;
   function discover(
-    kind: DiscoverableHarnessKind,
+    kind: InstallKind,
     versionOnly = false,
     signal?: AbortSignal,
     transport?: 'http' | 'acp',
@@ -1015,7 +1123,7 @@ export function createHarnessInstallations(
       findingCodex = undefined;
     }));
   }
-  async function* installedEntries(kind: DiscoverableHarnessKind, signal?: AbortSignal) {
+  async function* installedEntries(kind: InstallKind, signal?: AbortSignal) {
     if (!selectedHarnesses().includes(kind) || signal?.aborted) return;
     const seen = new Set<string>();
     for await (const entry of candidates(kind, signal)) {
@@ -1037,7 +1145,7 @@ export function createHarnessInstallations(
     }
   }
   async function find(
-    kind: DiscoverableHarnessKind,
+    kind: InstallKind,
     versionOnly = false,
     signal?: AbortSignal,
     transport?: 'http' | 'acp',
@@ -1237,7 +1345,7 @@ export function createHarnessInstallations(
     },
     discover,
     // Source pickers only need a candidate. Probing a CLI stays on the execution path.
-    async hasEntry(kind: DiscoverableHarnessKind) {
+    async hasEntry(kind: InstallKind) {
       for await (const _ of installedEntries(kind)) return true;
       return false;
     },

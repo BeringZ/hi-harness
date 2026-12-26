@@ -586,3 +586,37 @@ test('KimiDriver propagates resume failures without creating a session or replay
   assert.equal(ctxDisc.readLog().filter((entry) => entry.method === 'session/new').length, 0);
   assert.equal(ctxDisc.readLog().filter((entry) => entry.method === 'session/prompt').length, 0);
 });
+
+test('KimiDriver reports signed-out unavailability in live mode while probeOnly checks initialize only', async (t) => {
+  const ctxProbe = createTempContext(t);
+  const probeHarness = new Harness(
+    createDriver({
+      cwd: ctxProbe.dir,
+      command: process.execPath,
+      commandArgs: [fixture],
+      probeOnly: true,
+      env: {
+        ...process.env,
+        MOCK_KIMI_LOG: ctxProbe.logFile,
+        MOCK_KIMI_AUTH_ERROR_ON: 'session/new',
+      },
+    }),
+  );
+  t.after(() => probeHarness.dispose());
+  const probeInfo = await probeHarness.describe();
+  assert.equal(probeInfo.availability, 'ready');
+  assert.equal(probeInfo.version, '2.10.2');
+  assert.equal(ctxProbe.readLog().filter((entry) => entry.method === 'session/new').length, 0);
+
+  const ctxLive = createTempContext(t);
+  const liveHarness = createScriptedHarness(t, ctxLive, {
+    MOCK_KIMI_AUTH_ERROR_ON: 'session/new',
+  });
+  const liveInfo = await liveHarness.describe();
+  assert.equal(liveInfo.availability, 'unavailable');
+  assert.match(liveInfo.unavailableReason ?? '', /kimi login/);
+  await assert.rejects(
+    liveHarness.createConversation(),
+    (error) => error?.code === -32000 && error?.reason === 'model_authorization_failed',
+  );
+});

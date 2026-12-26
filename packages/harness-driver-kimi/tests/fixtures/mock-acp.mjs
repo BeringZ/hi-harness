@@ -1,10 +1,16 @@
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
 const logFile = process.env.MOCK_KIMI_LOG;
 const stateFile = process.env.MOCK_KIMI_STATE_FILE;
 const sideEffectFile = process.env.MOCK_KIMI_SIDE_EFFECT_FILE;
 const authErrorOn = process.env.MOCK_KIMI_AUTH_ERROR_ON;
+const requireCredentialFile = process.env.MOCK_KIMI_REQUIRE_CREDENTIAL_FILE === '1';
+const loginDelayMs = Number(process.env.MOCK_KIMI_LOGIN_DELAY_MS ?? 0);
+const loginExitCode = Number(process.env.MOCK_KIMI_LOGIN_EXIT_CODE ?? 0);
+const loginPidFile = process.env.MOCK_KIMI_LOGIN_PID_FILE;
 const resumeErrorMode = process.env.MOCK_KIMI_RESUME_ERROR;
 const noResume = process.env.MOCK_KIMI_NO_RESUME === '1';
 const noLoad = process.env.MOCK_KIMI_NO_LOAD === '1';
@@ -566,228 +572,277 @@ function handlePrompt(id, params) {
   })();
 }
 
+function kimiCredentialFile() {
+  const home =
+    (process.platform === 'win32' ? process.env.USERPROFILE : process.env.HOME)?.trim() ||
+    homedir();
+  const kimiHome = process.env.KIMI_CODE_HOME?.trim() || join(home, '.kimi-code');
+  return join(kimiHome, 'credentials', 'kimi-code.json');
+}
+
 logEvent({ method: 'spawn', argv: process.argv.slice(1) });
 
-const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
-rl.on('line', (line) => {
-  if (!line.trim()) return;
-  const msg = JSON.parse(line);
-  const { id, method, params, result } = msg;
+if (process.argv.slice(2).includes('--version')) {
+  process.stdout.write(agentVersion + '\n');
+  process.exit(0);
+}
 
-  if (method && id !== undefined) {
-    if (method !== 'session/prompt') logEvent({ method, params });
-    switch (method) {
-      case 'initialize':
-        send({
-          id,
-          result: {
-            protocolVersion,
-            agentInfo: { name: agentName, version: agentVersion },
-            agentCapabilities: {
-              loadSession: !noLoad,
-              promptCapabilities: {
-                image: !noImage,
-                audio: false,
-                embeddedContext: true,
-              },
-              sessionCapabilities: {
-                list: {},
-                ...(noResume ? {} : { resume: {} }),
-                close: {},
-                delete: {},
-                fork: {},
-                additionalDirectories: {},
-              },
-              mcpCapabilities: { http: !noHttpMcp, sse: true },
-              auth: { logout: {} },
-            },
-            authMethods: [{ id: 'login', name: 'Login', type: 'terminal', args: ['--login'] }],
-          },
-        });
-        break;
-      case 'session/new': {
-        if (authErrorOn === 'session/new') {
-          send({ id, error: { code: -32000, message: 'Authentication required' } });
-          break;
-        }
-        const sessionId = 'kimi-ses-' + persisted.nextId++;
-        const initialModel = modelCatalog[0];
-        const session = {
-          cwd: params?.cwd ?? process.cwd(),
-          model: initialModel.value,
-          thinking: initialModel.defaultEffort,
-          mode: 'default',
-          history: [],
-        };
-        persisted.sessions.set(sessionId, session);
-        saveState(persisted);
-        if (params?.mcpServers?.length) {
-          mcpServers.set(sessionId, params.mcpServers[0]);
-        }
-        send({
-          id,
-          result: {
-            sessionId,
-            configOptions: buildConfigOptions(session),
-          },
-        });
-        break;
-      }
-      case 'session/resume': {
-        if (authErrorOn === 'session/resume' || resumeErrorMode === 'auth_required') {
-          send({ id, error: { code: -32000, message: 'Authentication required' } });
-          break;
-        }
-        if (resumeErrorMode === 'unknown_session_id') {
+if (process.argv.slice(2).includes('login')) {
+  const args = process.argv.slice(2);
+  const regionIdx = args.indexOf('--region');
+  const region = regionIdx >= 0 ? args[regionIdx + 1] : 'mainland-cn';
+  const code = region === 'global' ? 'GLOB-1234' : 'ABCD-EFGH';
+  const host = region === 'global' ? 'auth.kimi.ai' : 'auth.kimi.com';
+  const url = `https://${host}/activate?user_code=${code}`;
+  if (loginPidFile) writeFileSync(loginPidFile, String(process.pid));
+  process.stderr.write(
+    [
+      '',
+      `Opening browser for Kimi device login: ${url}`,
+      `If the browser did not open, paste the URL above and enter code: ${code}`,
+      'Code expires in 1800s.',
+      'Waiting for authorization to complete…',
+      '',
+    ].join('\n'),
+  );
+  const finish = () => {
+    if (loginExitCode === 0) {
+      const target = kimiCredentialFile();
+      mkdirSync(join(target, '..'), { recursive: true });
+      writeFileSync(
+        target,
+        JSON.stringify({ access_token: 'mock-kimi-oauth-token', region }) + '\n',
+      );
+    }
+    process.exit(loginExitCode);
+  };
+  if (loginDelayMs > 0) setTimeout(finish, loginDelayMs);
+  else finish();
+} else {
+  const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
+  rl.on('line', (line) => {
+    if (!line.trim()) return;
+    const msg = JSON.parse(line);
+    const { id, method, params, result } = msg;
+
+    if (method && id !== undefined) {
+      if (method !== 'session/prompt') logEvent({ method, params });
+      switch (method) {
+        case 'initialize':
           send({
             id,
-            error: {
-              code: -32602,
-              message: `Invalid params: Unknown sessionId: ${params?.sessionId ?? 'missing'}`,
+            result: {
+              protocolVersion,
+              agentInfo: { name: agentName, version: agentVersion },
+              agentCapabilities: {
+                loadSession: !noLoad,
+                promptCapabilities: {
+                  image: !noImage,
+                  audio: false,
+                  embeddedContext: true,
+                },
+                sessionCapabilities: {
+                  list: {},
+                  ...(noResume ? {} : { resume: {} }),
+                  close: {},
+                  delete: {},
+                  fork: {},
+                  additionalDirectories: {},
+                },
+                mcpCapabilities: { http: !noHttpMcp, sse: true },
+                auth: { logout: {} },
+              },
+              authMethods: [{ id: 'login', name: 'Login', type: 'terminal', args: ['--login'] }],
+            },
+          });
+          break;
+        case 'session/new': {
+          if (
+            authErrorOn === 'session/new' ||
+            (requireCredentialFile && !existsSync(kimiCredentialFile()))
+          ) {
+            send({ id, error: { code: -32000, message: 'Authentication required' } });
+            break;
+          }
+          const sessionId = 'kimi-ses-' + persisted.nextId++;
+          const initialModel = modelCatalog[0];
+          const session = {
+            cwd: params?.cwd ?? process.cwd(),
+            model: initialModel.value,
+            thinking: initialModel.defaultEffort,
+            mode: 'default',
+            history: [],
+          };
+          persisted.sessions.set(sessionId, session);
+          saveState(persisted);
+          if (params?.mcpServers?.length) {
+            mcpServers.set(sessionId, params.mcpServers[0]);
+          }
+          send({
+            id,
+            result: {
+              sessionId,
+              configOptions: buildConfigOptions(session),
             },
           });
           break;
         }
-        if (resumeErrorMode === 'invalid_params') {
-          send({ id, error: { code: -32602, message: 'Invalid params' } });
-          break;
-        }
-        if (resumeErrorMode === 'disconnect') {
-          process.stdout.end(() => process.exit(1));
-          break;
-        }
-        const sessionId = params?.sessionId;
-        const session = persisted.sessions.get(sessionId);
-        if (!session) {
-          send({ id, error: { code: -32602, message: 'Unknown session' } });
-          break;
-        }
-        if (params?.mcpServers?.length) {
-          mcpServers.set(sessionId, params.mcpServers[0]);
-        } else {
-          mcpServers.delete(sessionId);
-        }
-        send({
-          id,
-          result: {
-            configOptions: buildConfigOptions(session),
-          },
-        });
-        break;
-      }
-      case 'session/load': {
-        if (authErrorOn === 'session/load') {
-          send({ id, error: { code: -32000, message: 'Authentication required' } });
-          break;
-        }
-        const sessionId = params?.sessionId;
-        const session = persisted.sessions.get(sessionId);
-        if (!session) {
-          send({ id, error: { code: -32602, message: 'Unknown session' } });
-          break;
-        }
-        if (params?.mcpServers?.length) {
-          mcpServers.set(sessionId, params.mcpServers[0]);
-        } else {
-          mcpServers.delete(sessionId);
-        }
-        for (const item of session.history ?? []) {
-          sendUpdate(sessionId, {
-            sessionUpdate: item.role === 'user' ? 'user_message_chunk' : 'agent_message_chunk',
-            content: { type: 'text', text: item.text },
+        case 'session/resume': {
+          if (authErrorOn === 'session/resume' || resumeErrorMode === 'auth_required') {
+            send({ id, error: { code: -32000, message: 'Authentication required' } });
+            break;
+          }
+          if (resumeErrorMode === 'unknown_session_id') {
+            send({
+              id,
+              error: {
+                code: -32602,
+                message: `Invalid params: Unknown sessionId: ${params?.sessionId ?? 'missing'}`,
+              },
+            });
+            break;
+          }
+          if (resumeErrorMode === 'invalid_params') {
+            send({ id, error: { code: -32602, message: 'Invalid params' } });
+            break;
+          }
+          if (resumeErrorMode === 'disconnect') {
+            process.stdout.end(() => process.exit(1));
+            break;
+          }
+          const sessionId = params?.sessionId;
+          const session = persisted.sessions.get(sessionId);
+          if (!session) {
+            send({ id, error: { code: -32602, message: 'Unknown session' } });
+            break;
+          }
+          if (params?.mcpServers?.length) {
+            mcpServers.set(sessionId, params.mcpServers[0]);
+          } else {
+            mcpServers.delete(sessionId);
+          }
+          send({
+            id,
+            result: {
+              configOptions: buildConfigOptions(session),
+            },
           });
-        }
-        send({
-          id,
-          result: {
-            configOptions: buildConfigOptions(session),
-          },
-        });
-        break;
-      }
-      case 'session/set_config_option': {
-        const session = persisted.sessions.get(params?.sessionId);
-        if (!session) {
-          send({ id, error: { code: -32602, message: 'Unknown session' } });
           break;
         }
-        if (params.configId === 'model') {
-          const target = modelCatalog.find((entry) => entry.value === params.value);
-          if (!target) {
-            send({ id, error: { code: -32602, message: 'Unknown model' } });
+        case 'session/load': {
+          if (authErrorOn === 'session/load') {
+            send({ id, error: { code: -32000, message: 'Authentication required' } });
             break;
           }
-          if (!unconfirmedModel) {
-            session.model = target.value;
-            session.thinking = target.defaultEffort;
-            saveState(persisted);
-          }
-          send({ id, result: { configOptions: buildConfigOptions(session) } });
-          break;
-        }
-        if (params.configId === 'thinking') {
-          const current = modelEntry(session.model);
-          if (!current.efforts.includes(params.value)) {
-            send({ id, error: { code: -32602, message: 'Unsupported thought level for model' } });
+          const sessionId = params?.sessionId;
+          const session = persisted.sessions.get(sessionId);
+          if (!session) {
+            send({ id, error: { code: -32602, message: 'Unknown session' } });
             break;
           }
-          if (!unconfirmedThinking) {
-            session.thinking = params.value;
-            saveState(persisted);
+          if (params?.mcpServers?.length) {
+            mcpServers.set(sessionId, params.mcpServers[0]);
+          } else {
+            mcpServers.delete(sessionId);
           }
-          send({ id, result: { configOptions: buildConfigOptions(session) } });
+          for (const item of session.history ?? []) {
+            sendUpdate(sessionId, {
+              sessionUpdate: item.role === 'user' ? 'user_message_chunk' : 'agent_message_chunk',
+              content: { type: 'text', text: item.text },
+            });
+          }
+          send({
+            id,
+            result: {
+              configOptions: buildConfigOptions(session),
+            },
+          });
           break;
         }
-        send({ id, error: { code: -32602, message: 'Unknown config option' } });
-        break;
+        case 'session/set_config_option': {
+          const session = persisted.sessions.get(params?.sessionId);
+          if (!session) {
+            send({ id, error: { code: -32602, message: 'Unknown session' } });
+            break;
+          }
+          if (params.configId === 'model') {
+            const target = modelCatalog.find((entry) => entry.value === params.value);
+            if (!target) {
+              send({ id, error: { code: -32602, message: 'Unknown model' } });
+              break;
+            }
+            if (!unconfirmedModel) {
+              session.model = target.value;
+              session.thinking = target.defaultEffort;
+              saveState(persisted);
+            }
+            send({ id, result: { configOptions: buildConfigOptions(session) } });
+            break;
+          }
+          if (params.configId === 'thinking') {
+            const current = modelEntry(session.model);
+            if (!current.efforts.includes(params.value)) {
+              send({ id, error: { code: -32602, message: 'Unsupported thought level for model' } });
+              break;
+            }
+            if (!unconfirmedThinking) {
+              session.thinking = params.value;
+              saveState(persisted);
+            }
+            send({ id, result: { configOptions: buildConfigOptions(session) } });
+            break;
+          }
+          send({ id, error: { code: -32602, message: 'Unknown config option' } });
+          break;
+        }
+        case 'session/close':
+          mcpServers.delete(params?.sessionId);
+          send({ id, result: {} });
+          break;
+        case 'session/delete':
+          mcpServers.delete(params?.sessionId);
+          persisted.sessions.delete(params?.sessionId);
+          saveState(persisted);
+          send({ id, result: {} });
+          break;
+        case 'session/prompt':
+          handlePrompt(id, params ?? {});
+          break;
+        default:
+          send({ id, error: { code: -32601, message: 'Method not found: ' + method } });
       }
-      case 'session/close':
-        mcpServers.delete(params?.sessionId);
-        send({ id, result: {} });
-        break;
-      case 'session/delete':
-        mcpServers.delete(params?.sessionId);
-        persisted.sessions.delete(params?.sessionId);
-        saveState(persisted);
-        send({ id, result: {} });
-        break;
-      case 'session/prompt':
-        handlePrompt(id, params ?? {});
-        break;
-      default:
-        send({ id, error: { code: -32601, message: 'Method not found: ' + method } });
+      return;
     }
-    return;
-  }
 
-  if (method === 'session/cancel') {
-    const sessionId = params?.sessionId;
-    logEvent({ method, sessionId });
-    for (const [reqId, entry] of pendingPermissions) {
-      if (entry.sessionId === sessionId) {
-        pendingPermissions.delete(reqId);
-        entry.resolve({ outcome: { outcome: 'cancelled' } });
+    if (method === 'session/cancel') {
+      const sessionId = params?.sessionId;
+      logEvent({ method, sessionId });
+      for (const [reqId, entry] of pendingPermissions) {
+        if (entry.sessionId === sessionId) {
+          pendingPermissions.delete(reqId);
+          entry.resolve({ outcome: { outcome: 'cancelled' } });
+        }
       }
+      const promptId = activePrompts.get(sessionId);
+      if (promptId !== undefined) {
+        activePrompts.delete(sessionId);
+        send({ id: promptId, result: { stopReason: 'cancelled' } });
+      }
+      return;
     }
-    const promptId = activePrompts.get(sessionId);
-    if (promptId !== undefined) {
-      activePrompts.delete(sessionId);
-      send({ id: promptId, result: { stopReason: 'cancelled' } });
+
+    if (!method && id !== undefined && pendingPermissions.has(id)) {
+      const entry = pendingPermissions.get(id);
+      pendingPermissions.delete(id);
+      entry.resolve(result);
     }
-    return;
-  }
+  });
 
-  if (!method && id !== undefined && pendingPermissions.has(id)) {
-    const entry = pendingPermissions.get(id);
-    pendingPermissions.delete(id);
-    entry.resolve(result);
-  }
-});
-
-rl.on('close', () => {
-  for (const timer of timers) clearTimeout(timer);
-  timers.clear();
-  pendingPermissions.clear();
-  activePrompts.clear();
-  process.exit(0);
-});
+  rl.on('close', () => {
+    for (const timer of timers) clearTimeout(timer);
+    timers.clear();
+    pendingPermissions.clear();
+    activePrompts.clear();
+    process.exit(0);
+  });
+}

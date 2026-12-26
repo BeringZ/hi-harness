@@ -21,6 +21,7 @@ import { GeminiSetupCard } from './gemini-setup-card.js';
 import { KimiSetupCard } from './kimi-setup-card.js';
 import { classifyKimiUnavailable } from './kimi-status.js';
 import { CliCode } from '../../ui/cli-code.js';
+import { HarnessSignInHint } from './harness-sign-in-hint.js';
 import { ModelSettingsPanel } from '../models/model-settings.js';
 import { t } from '../../i18n/locale.js';
 import type { MessageKey } from '../../i18n/locale-messages.js';
@@ -64,7 +65,7 @@ import { SettingsFormDialog } from '../settings/settings-form-dialog.js';
 import type { CodexCliAvailability, CodexLoginStatus } from '@hi-harness/contracts';
 import { codexReleaseLabel, codexStatusSummary } from './codex-status.js';
 
-import { harnessLabels, runtimeIcons, runtimeIcon, runtimeDisplayOrder } from './runtime-labels.js';
+import { harnessLabels, runtimeIcons, runtimeDisplayOrder } from './runtime-labels.js';
 import { checkRuntimeReady } from './runtime-readiness.js';
 import {
   rememberHarnessInstallations,
@@ -78,6 +79,7 @@ const descriptions = {
   opencode: 'settings.harnessSettings.startsADedicatedServiceWith',
   antigravity: 'settings.harnessSettings.usesYourConfiguredAntigravity',
   gemini: 'settings.harnessSettings.usesYourConfiguredGemini',
+  'qwen-code': 'settings.harnessSettings.usesYourConfiguredQwenCode',
   kimi: 'settings.harnessSettings.usesYourConfiguredKimi',
 } as const;
 export type CodexCliStatus = {
@@ -716,6 +718,8 @@ export function HarnessSettingsPanel({
       if (!(kind in status)) delete next[kind];
       if (kind === 'claude-code' && !status.claudeCodeLoginCommand)
         delete next.claudeCodeLoginCommand;
+      if (kind === 'qwen-code' && !status.qwenCodeSignInCommand) delete next.qwenCodeSignInCommand;
+      if (kind === 'kimi' && !status.kimiLoginCommand) delete next.kimiLoginCommand;
       if (kind === 'opencode') {
         if (!status.openCodeVersion) delete next.openCodeVersion;
         if (!status.openCodeAcpVersion) delete next.openCodeAcpVersion;
@@ -757,7 +761,12 @@ export function HarnessSettingsPanel({
       if (!current()) return;
       const [items, status] = await Promise.all([
         client.profiles(kind),
-        kind === 'dsh' || kind === 'antigravity' || kind === 'claude-code' || kind === 'gemini'
+        kind === 'dsh' ||
+        kind === 'antigravity' ||
+        kind === 'claude-code' ||
+        kind === 'gemini' ||
+        kind === 'qwen-code' ||
+        kind === 'kimi'
           ? client.harnessInstallation(kind).catch(() => undefined)
           : undefined,
       ]);
@@ -781,7 +790,9 @@ export function HarnessSettingsPanel({
           ((kind === 'dsh' ||
             kind === 'antigravity' ||
             kind === 'gemini' ||
-            kind === 'claude-code') &&
+            kind === 'qwen-code' ||
+            kind === 'claude-code' ||
+            kind === 'kimi') &&
             !items.some((item) => item.availability === 'ready'))
           ? 'settings.harnessSettings.cliInstalled'
           : 'settings.harnessSettings.connectedYouCanNowSelect',
@@ -842,7 +853,9 @@ export function HarnessSettingsPanel({
           const isDsh = kind === 'dsh';
           const isPi = kind === 'pi';
           const isClaudeCode = kind === 'claude-code';
-          const showCliStatus = isDsh || isClaudeCode;
+          const isQwenCode = kind === 'qwen-code';
+          const isKimi = kind === 'kimi';
+          const showCliStatus = isDsh || isClaudeCode || isQwenCode || isKimi;
           if (
             showCliStatus &&
             result &&
@@ -898,14 +911,12 @@ export function HarnessSettingsPanel({
           const local = isInstallableHarnessKind(kind);
           const isAntigravity = kind === 'antigravity';
           const isGemini = kind === 'gemini';
-          const isKimi = kind === 'kimi';
           const kimiUnavailableKind = isKimi
             ? classifyKimiUnavailable(
                 configured.find((profile) => profile.unavailableReason)?.unavailableReason,
               )
             : undefined;
 
-          const logoUrl = runtimeIcon(kind);
           const installed = local ? localHarnesses?.[kind] : undefined;
           const acpVersion = kind === 'opencode' ? localHarnesses?.openCodeAcpVersion : undefined;
           const openCodeVersion =
@@ -1040,13 +1051,26 @@ export function HarnessSettingsPanel({
             if (isKimi) {
               const runtime = harnessLabels.kimi;
               if (reconnecting) return t('desktop.chat.reconnecting');
+              if (progress || job) return t('settings.harnessSettings.cliInstalling', { runtime });
               if (switching) return t('settings.harnessSettings.cliSwitching', { runtime });
               if (profileErrors[kind])
                 return t('settings.harnessSettings.couldNotLoadConnectionStatus');
               if (current) return t('settings.harnessSettings.cliCurrent', { runtime });
               if (ready) return t('settings.harnessSettings.cliReady', { runtime });
-              if (checking) return t('settings.harnessSettings.lookingForAvailableCliTools');
-              if (result === null) return t('settings.harnessSettings.couldNotDetectCliTools');
+              if (recovering) return t('settings.harnessSettings.preparing');
+              if (localError || result === null)
+                return t('settings.harnessSettings.couldNotDetectCliTools');
+              if (checking || localHarnesses === undefined)
+                return t('settings.harnessSettings.lookingForAvailableCliTools');
+              if (installed === false) {
+                if (activity?.state === 'error') return t(activity.message, { runtime });
+                return t(
+                  localHarnesses?.canManage
+                    ? 'settings.harnessSettings.cliMissing'
+                    : 'settings.harnessSettings.cliNeedsAdmin',
+                  { runtime },
+                );
+              }
               if (configured.length) {
                 if (kimiUnavailableKind === 'auth')
                   return t('settings.harnessSettings.kimiAuthRequired');
@@ -1151,7 +1175,7 @@ export function HarnessSettingsPanel({
                     <div className="channel-detail-scroll">
                       <div className="channel-detail-identity">
                         <span className="channel-logo">
-                          {logoUrl ? <img src={logoUrl} alt="" /> : <Icon name="chip" />}
+                          <img src={runtimeIcons[kind]} alt="" />
                         </span>
                         <div className="rt-identity">
                           <h2>{harnessLabels[kind]}</h2>
@@ -1587,6 +1611,7 @@ export function HarnessSettingsPanel({
                         !isPi &&
                         !isAntigravity &&
                         !isClaudeCode &&
+                        !isKimi &&
                         !activity &&
                         !progress &&
                         !incompatible &&
@@ -1614,6 +1639,16 @@ export function HarnessSettingsPanel({
                             </CliCode>
                           </>
                         )}
+                      {isQwenCode && (
+                        <HarnessSignInHint
+                          visible={Boolean(
+                            installed && localHarnesses?.canManage && !localError && !progress,
+                          )}
+                          message="settings.harnessSettings.qwenCodeSignIn"
+                          command={localHarnesses?.qwenCodeSignInCommand}
+                          fallback="qwen"
+                        />
+                      )}
                       {(isGemini || isAntigravity) &&
                         (ready || localHarnesses?.[kind]) &&
                         !progress && (
@@ -1642,23 +1677,36 @@ export function HarnessSettingsPanel({
                           }}
                         />
                       )}
-                      {isKimi && !progress && (
-                        <KimiSetupCard
-                          status={
-                            profileErrors[kind] || result === null
-                              ? 'error'
-                              : checking
-                                ? 'checking'
-                                : ready
-                                  ? 'ready'
-                                  : configured.length
-                                    ? 'unavailable'
-                                    : 'disconnected'
-                          }
-                          unavailableKind={kimiUnavailableKind}
-                          showBlockingToast
-                        />
-                      )}
+                      {isKimi &&
+                        !job &&
+                        !progress &&
+                        !needsInstall &&
+                        (ready || installed || configured.length > 0) && (
+                          <KimiSetupCard
+                            status={
+                              profileErrors[kind] || result === null
+                                ? 'error'
+                                : checking
+                                  ? 'checking'
+                                  : ready
+                                    ? 'ready'
+                                    : configured.length
+                                      ? 'unavailable'
+                                      : 'disconnected'
+                            }
+                            unavailableKind={kimiUnavailableKind}
+                            canManage={localHarnesses?.canManage === true}
+                            loginCommand={localHarnesses?.kimiLoginCommand}
+                            revision={revision}
+                            disabled={reconnecting || switching || checking}
+                            showBlockingToast
+                            onRefreshed={() => {
+                              void recheckCli('kimi');
+                              onModelsChanged();
+                              onProfilesChanged?.();
+                            }}
+                          />
+                        )}
                       {kind === 'opencode' &&
                         acpVersion &&
                         localHarnesses?.canManage &&
@@ -1667,6 +1715,7 @@ export function HarnessSettingsPanel({
                         !isDsh &&
                         !isAntigravity &&
                         !isClaudeCode &&
+                        !isKimi &&
                         !ready &&
                         setupUnavailable && <p>{t('settings.harnessSettings.setupUnavailable')}</p>}
                       {local && localError && localHarnesses && (

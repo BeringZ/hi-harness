@@ -1,6 +1,6 @@
 # 运行时支持
 
-hi harness 1.2.0 支持七种 Harness。完成配置后，任选一种就能开始主聊。
+hi harness 1.2.0 支持七种 Harness。开发版（`main` 分支）还新增 Gemini CLI、Qwen Code（`qwen`）和 Kimi Code CLI（`kimi`）。完成配置后，任选一种就能开始主聊。
 
 ![Codex、Claude Code、OpenCode、OpenClaw、Pi、Antigravity 和 DeepSeek Harness。](../../assets/readme/hero-zh.webp)
 
@@ -14,21 +14,25 @@ hi harness 1.2.0 支持七种 Harness。完成配置后，任选一种就能开�
 
 ## 随包提供的驱动
 
-| 驱动             | 使用方需要提供                                        | 参考模块                              |
-| ---------------- | ----------------------------------------------------- | ------------------------------------- |
-| Codex            | 可复用本机已安装并登录的 Codex。                      | `packages/harness-driver-codex`       |
-| Claude Code      | 已安装的 `claude` CLI 和有效的登录或 API 凭据。       | `packages/harness-driver-claude-code` |
-| OpenCode         | 兼容的 OpenCode 1.x CLI，或已配置的 HTTP 服务地址。   | `packages/harness-driver-opencode`    |
-| OpenClaw         | 可访问的 OpenClaw Gateway，以及所需的助手和配置绑定。 | `packages/harness-driver-openclaw`    |
-| Pi               | 服务主机上的兼容 Pi CLI，以及可访问的模型。           | `packages/harness-driver-pi`          |
-| Antigravity      | 已安装的 Antigravity CLI（`agy`）和有效的 CLI 登录。  | `packages/harness-driver-antigravity` |
-| DeepSeek Harness | 已安装的 `dsh` CLI，以及已配置的模型提供方和凭据。    | `packages/harness-driver-dsh`         |
+| 驱动             | 使用方需要提供                                          | 参考模块                              |
+| ---------------- | ------------------------------------------------------- | ------------------------------------- |
+| Codex            | 可复用本机已安装并登录的 Codex。                        | `packages/harness-driver-codex`       |
+| Claude Code      | 已安装的 `claude` CLI 和有效的登录或 API 凭据。         | `packages/harness-driver-claude-code` |
+| OpenCode         | 兼容的 OpenCode 1.x CLI，或已配置的 HTTP 服务地址。     | `packages/harness-driver-opencode`    |
+| OpenClaw         | 可访问的 OpenClaw Gateway，以及所需的助手和配置绑定。   | `packages/harness-driver-openclaw`    |
+| Pi               | 服务主机上的兼容 Pi CLI，以及可访问的模型。             | `packages/harness-driver-pi`          |
+| Antigravity      | 已安装的 Antigravity CLI（`agy`）和有效的 CLI 登录。    | `packages/harness-driver-antigravity` |
+| DeepSeek Harness | 已安装的 `dsh` CLI，以及已配置的模型提供方和凭据。      | `packages/harness-driver-dsh`         |
+| Qwen Code        | 已配置服务商或已登录的 `qwen` CLI。                     | `packages/harness-driver-qwen-code`   |
+| Kimi Code CLI    | 本机已有或由 Runtime 托管安装的 `kimi` CLI 及账号登录。 | `packages/harness-driver-kimi`        |
 
 见 [v1.2.0 发行版驱动清单](https://github.com/hi-harness/hi-harness/blob/v1.2.0/distributions/public/harness.build.json)。自行构建时，请核对所用版本的 `distributions/public/harness.build.json`。
 
 ## Antigravity 和 Gemini CLI 凭证
 
-**开发版**（`main` 分支）新增 Gemini CLI 驱动（`packages/harness-driver-gemini`），并支持为 Antigravity 和 Gemini CLI 单独保存密钥。v1.2.0 中的 Antigravity 沿用 CLI 登录。
+**开发版**（`main` 分支）新增 Gemini CLI 驱动（`packages/harness-driver-gemini`），并支持为 Antigravity 和 Gemini CLI 单独保存密钥。开发版还通过 ACP 新增 Qwen Code（`packages/harness-driver-qwen-code`）。v1.2.0 中的 Antigravity 沿用 CLI 登录。
+
+Qwen Code 复用 `~/.qwen/settings.json` 中的服务商配置、环境变量或其交互式 `/auth` 登录。
 
 管理员可以在**设置 → Runtime** 中分别为两个 CLI 保存 Gemini API Key。运行服务会先用新密钥查询 Gemini 模型目录，验证失败时保留原密钥。要确认模型能否回复，请使用对应的 Runtime 发送一条消息。
 
@@ -38,11 +42,10 @@ Antigravity 在临时目录中验证密钥，聊天时沿用主机上的权限�
 
 ## Kimi Code CLI
 
-**开发版**（`main` 分支）新增基于 ACP v1 stdio JSON-RPC（`kimi acp`）的 Kimi Code CLI 驱动（`packages/harness-driver-kimi`）。该功能不包含在 v1.2.0 中，且尚未完成全部真实付费账号验收项。
+**开发版**（`main` 分支）新增基于 ACP v1 stdio JSON-RPC（`kimi acp`）的 Kimi Code CLI 驱动（`packages/harness-driver-kimi`）。该功能不包含在 v1.2.0 中。
 
-- **仅支持外部安装**：请按[官方入门指南](https://moonshotai.github.io/kimi-code/en/guides/getting-started.html)在 Runtime 主机上自行安装 Kimi Code CLI。hi harness 不内置副本，也不提供托管**安装**按钮。
-- **可执行文件发现**：Runtime Service 默认在服务主机的 `PATH` 中查找 `kimi`。自动发现失败时，模型列表请求返回 HTTP 503，错误码为 `harness_cli_missing`。如果在配置中显式指定 `command`，服务会跳过自动发现。指定的命令不存在时，模型列表请求返回 HTTP 503，错误码为 `unavailable`。服务通过 ACP `initialize` 握手校验 CLI 身份和协议版本（`agentInfo.name === "Kimi Code CLI"`、协议版本 `1`），不会发送 Prompt。
-- **登录与授权**：请在 Runtime 主机执行 `kimi login`。模型发现成功不代表订阅或推理已授权；`AUTH_REQUIRED`（`-32000`）可能出现在 `session/new`、`session/resume`、`session/load` 或首次 `session/prompt` 阶段，在 Prompt 执行阶段映射为 `model_authorization_failed`。请勿向 hi harness 提供凭据文件或 API Key。
+- **托管安装与 `PATH` 复用**：Runtime Service 默认优先检测并复用服务主机 `PATH` 上已有的 `kimi`，其次检查托管工具目录和常见用户目录（含 `~/.kimi-code/bin`）。若未检测到可用安装，管理员可在首次引导或**设置 → Runtime** 中点击**安装**，从 `code.kimi.com` 下载官方独立 `kimi` 二进制并执行 SHA-256 校验（支持进度显示与取消，不修改主机 `PATH`）。尚未安装 CLI 时，模型列表请求返回 HTTP 503（`harness_cli_missing`）；显式指定 `command` 会跳过自动发现（不存在时返回 `unavailable`）。发现阶段仅通过 ACP `initialize` 握手校验身份和协议版本（`agentInfo.name === "Kimi Code CLI"`、协议版本 `1`），不会发送 Prompt。
+- **应用内浏览器登录与终端兜底**：在单用户本机 Runtime 上，点击**登录 Kimi** 会启动 `kimi login --region mainland-cn|global` 打开浏览器完成授权，并在界面展示从 `stderr` 解析的授权链接与设备码作为兜底（不重复打开浏览器）；取消或关闭登录面板时会自动结束后台进程，授权完成后立即刷新缓存的 Kimi 状态与模型列表，无需重启 Runtime Service。连接远端或无桌面环境主机时，可复制 `kimi login` 命令在服务主机终端执行后点击**重新检测**（本地凭据和配置文件变更会自动使缓存连接失效）。模型发现成功不代表推理一定已授权；`session/prompt` 阶段返回 `AUTH_REQUIRED`（`-32000`）会映射为 `model_authorization_failed`。请勿向 hi harness 提供凭据文件或粘贴 API Key。
 - **模型与思考强度**：动态发现模型以及按模型区分的 `thought_level` 选项（如 `low`/`high`/`max` 或 `on`/`off`）。切换时先应用模型再应用思考强度，并核对返回的 `configOptions`。
 - **附件、审批与取消**：图片块受 `agentCapabilities.promptCapabilities.image` 能力门控；文本附件使用 `resource_link`。工具审批默认采用 `ask` 单次决定（`allow_once` / `reject_once`）。取消会终止当前回合且保持会话后续可用。当前未启用 `session/fork`。
 - **会话恢复**：Runtime 重启后，主聊和 Goal 对话会开启新的原生会话，并从 hi harness 保存的历史记录重建上下文。旁聊可通过共享 ACP 适配器复用原来的 `nativeSessionId`。断线后，系统不会自动重发执行结果不确定的请求。

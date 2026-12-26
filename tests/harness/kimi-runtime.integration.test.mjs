@@ -326,6 +326,10 @@ test('Kimi Runtime reports AUTH_REQUIRED (-32000) during session/new at models, 
     },
   ]);
 
+  const [signedOutProfile] = await client.profiles('kimi');
+  assert.equal(signedOutProfile?.availability, 'unavailable');
+  assert.match(signedOutProfile?.unavailableReason ?? '', /kimi login/);
+
   // Gateway preserves its fixed { error: code } contract without exposing raw exception text.
   await assert.rejects(
     client.models('kimi'),
@@ -523,4 +527,93 @@ test('Kimi Runtime auto-registers kimi when profiles is empty and harnessInstall
   const { client } = await startService(t, root, [], { harnessInstallations: installations });
   const profiles = await client.profiles('kimi');
   assert.ok(profiles.some((profile) => profile.profileId === 'kimi' && profile.kind === 'kimi'));
+});
+
+test('Kimi in-app login supports cancellation and refreshes profile and models without restarting Runtime', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'hh-kimi-inapp-login-'));
+  const kimiHome = join(root, '.kimi-code');
+  const pidFile = join(root, 'login.pid');
+  useEnv(t, {
+    HOME: root,
+    USERPROFILE: root,
+    KIMI_CODE_HOME: kimiHome,
+    MOCK_KIMI_REQUIRE_CREDENTIAL_FILE: '1',
+    MOCK_KIMI_AUTH_ERROR_ON: undefined,
+    MOCK_KIMI_LOGIN_PID_FILE: pidFile,
+    MOCK_KIMI_LOGIN_DELAY_MS: '15000',
+    MOCK_KIMI_LOGIN_EXIT_CODE: '0',
+  });
+  const installations = {
+    ...createHarnessInstallations(root, root, {}, { darwinLoginPathDirs: async () => [] }),
+    async discover(kind) {
+      if (kind === 'kimi')
+        return { command: process.execPath, args: [mockKimi], version: '2.11.0' };
+      return undefined;
+    },
+  };
+  const { client, request } = await startService(t, root, [], {
+    harnessInstallations: installations,
+  });
+
+  // 1. Initially signed out: CLI is installed, profile is unavailable (needs sign-in), setup is not ready.
+  const [initialProfile] = await client.profiles('kimi');
+  assert.equal(initialProfile?.availability, 'unavailable');
+  assert.match(initialProfile?.unavailableReason ?? '', /kimi login/);
+  const initialSetup = await client.harnessSetupStatus('kimi');
+  assert.equal(initialSetup.installed, true);
+  assert.equal(initialSetup.localRuntime, true);
+  assert.equal(initialSetup.modelReady, false);
+  assert.equal(initialSetup.region, 'mainland-cn');
+
+  // Gateway rejects invalid region inputs at the boundary.
+  await assert.rejects(
+    request('/v1/harness-installations/kimi/configure', 'POST', { region: 'invalid' }),
+    (error) => error.status === 400,
+  );
+
+  // 2. Start slow global browser login, verify parsed device code + URL + region, then cancel cleanly.
+  const startedSlow = await client.startKimiLogin({ region: 'global' });
+  assert.equal(startedSlow.status, 'started');
+  assert.equal(startedSlow.setup.actionPending, true);
+  assert.equal(startedSlow.setup.region, 'global');
+  assert.equal(
+    startedSlow.setup.verificationUrl,
+    'https://auth.kimi.ai/activate?user_code=GLOB-1234',
+  );
+  assert.equal(startedSlow.setup.userCode, 'GLOB-1234');
+  await t.waitFor(() => assert.equal(existsSync(pidFile), true), { timeout: 5_000, interval: 40 });
+  const cancelled = await client.cancelKimiLogin();
+  assert.equal(cancelled.status, 'cancelled');
+  assert.equal(cancelled.setup.actionPending, false);
+  assert.equal(cancelled.setup.verificationUrl, undefined);
+  assert.equal(cancelled.setup.userCode, undefined);
+  assert.equal(cancelled.setup.modelReady, false);
+
+  // 3. Complete browser login: profile and model catalog refresh immediately without restarting Runtime.
+  process.env.MOCK_KIMI_LOGIN_DELAY_MS = '300';
+  const startedReal = await client.startKimiLogin({ region: 'mainland-cn' });
+  assert.equal(startedReal.status, 'started');
+  assert.equal(startedReal.setup.region, 'mainland-cn');
+  await t.waitFor(
+    async () => {
+      const setup = await client.harnessSetupStatus('kimi');
+      assert.equal(setup.actionPending, false);
+      assert.equal(setup.modelReady, true);
+    },
+    { timeout: 10_000, interval: 60 },
+  );
+  const [readyProfile] = await client.profiles('kimi');
+  assert.equal(readyProfile?.availability, 'ready', readyProfile?.unavailableReason);
+  const models = await client.models('kimi');
+  assert.deepEqual(
+    models.map((m) => m.id),
+    ['alpha', 'beta'],
+  );
+
+  // 4. Removing credentials externally (e.g. `kimi logout` in terminal) and clicking Check again invalidates cached connection.
+  await rm(join(kimiHome, 'credentials'), { recursive: true, force: true });
+  await client.harnessInstallation('kimi');
+  const [afterLogout] = await client.profiles('kimi');
+  assert.equal(afterLogout?.availability, 'unavailable');
+  assert.match(afterLogout?.unavailableReason ?? '', /kimi login/);
 });

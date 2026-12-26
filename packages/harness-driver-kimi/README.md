@@ -10,7 +10,7 @@ Implements the `DriverPort` contract for Kimi Code CLI (`kimi acp`) over Agent C
 - Supports `modelSpecificEfforts` probing so each dynamically discovered model retains its own `thought_level` options (for example `low`/`high`/`max` vs `on`/`off`, regardless of config ID such as `thinking`).
 - Applies `model` selection before `thought_level`, verifies returned `configOptions` after each `session/set_config_option` call, and rolls back on failure.
 - Negotiates `session/resume` (preferred, restores configuration without replay) over `session/load` (fallback, replays history) from advertised capabilities and ignores replayed `session/update` notifications while binding.
-- Maps JSON-RPC `AUTH_REQUIRED` (`-32000`) during `session/prompt` to `model_authorization_failed` and propagates `-32000` errors from `session/new`, `session/resume`, and `session/load`.
+- Maps JSON-RPC `AUTH_REQUIRED` (`-32000`) during `session/prompt` to `model_authorization_failed` and propagates `-32000` errors from `session/new`, `session/resume`, and `session/load`. In live Runtime mode (`probeOnly !== true`), `describe()` verifies model catalog availability so signed-out installations report an actionable `unavailableReason` before opening a chat, while CLI installation discovery uses `probeOnly: true` to check `initialize` alone.
 - Returns `unknown` on timeout or disconnect without automatically redispatching prompts.
 
 ## Boundaries

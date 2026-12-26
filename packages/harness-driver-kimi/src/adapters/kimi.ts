@@ -1,5 +1,5 @@
 import { isAbsolute } from 'node:path';
-import type { Snapshot } from '@hi-harness/harness-adapter/driver';
+import type { HarnessInfo, HarnessModel, Snapshot } from '@hi-harness/harness-adapter/driver';
 import { AcpDriver, type AcpDriverOptions } from '@hi-harness/harness-adapter/driver-acp';
 import type { KimiOptions } from '@hi-harness/harness-driver-kimi/contract';
 
@@ -65,17 +65,23 @@ function normalizeKimiOptions(options: KimiOptions): AcpDriverOptions {
   ) {
     throw new Error('Invalid Kimi timeout');
   }
+  if (options.probeOnly !== undefined && typeof options.probeOnly !== 'boolean') {
+    throw new Error('Kimi probeOnly must be a boolean');
+  }
+  const { probeOnly: _probeOnly, ...driverOptions } = options;
   return {
-    ...options,
+    ...driverOptions,
     ...(options.commandArgs !== undefined ? { commandArgs: [...options.commandArgs] } : {}),
     ...(options.env !== undefined ? { env: { ...options.env } } : {}),
   };
 }
 
-/** External Kimi Code CLI (`kimi acp`) over ACP v1 stdio JSON-RPC. */
+/** Local Kimi Code CLI (`kimi acp`) over ACP v1 stdio JSON-RPC. */
 export class KimiDriver extends AcpDriver {
   static readonly customModelProtocols = [] as const;
   protected override readonly modelSpecificEfforts = true;
+  private readonly probeOnly: boolean;
+  private cachedModels: readonly HarnessModel[] | undefined;
 
   override get capabilities() {
     return { ...super.capabilities, permission: true };
@@ -83,11 +89,43 @@ export class KimiDriver extends AcpDriver {
 
   constructor(options: KimiOptions) {
     super('kimi', normalizeKimiOptions(options), KIMI_ACP_AGENT_NAME, ['acp']);
+    this.probeOnly = options?.probeOnly === true;
   }
 
-  override async listModels() {
+  override async describe(): Promise<HarnessInfo> {
+    const info = await super.describe();
+    if (this.probeOnly || info.availability !== 'ready') return info;
     try {
-      return await super.listModels();
+      const models = await this.listModels();
+      if (!models.length) {
+        return {
+          ...info,
+          availability: 'unavailable',
+          unavailableReason: 'No Kimi Code CLI models available',
+        };
+      }
+      return info;
+    } catch (error) {
+      const authFailed =
+        typeof error === 'object' &&
+        error !== null &&
+        (error as { reason?: unknown }).reason === 'model_authorization_failed';
+      return {
+        ...info,
+        availability: 'unavailable',
+        unavailableReason: authFailed
+          ? kimiAuthRequiredMessage
+          : 'Kimi Code CLI models unavailable',
+      };
+    }
+  }
+
+  override async listModels(): Promise<readonly HarnessModel[]> {
+    if (this.cachedModels?.length) return this.cachedModels;
+    try {
+      const models = await super.listModels();
+      if (models.length) this.cachedModels = models;
+      return models;
     } catch (error) {
       rethrowKimiAuthError(error);
     }
@@ -107,5 +145,10 @@ export class KimiDriver extends AcpDriver {
     } catch (error) {
       rethrowKimiAuthError(error);
     }
+  }
+
+  override async dispose() {
+    this.cachedModels = undefined;
+    await super.dispose();
   }
 }

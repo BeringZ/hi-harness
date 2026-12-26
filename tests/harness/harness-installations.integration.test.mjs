@@ -10,12 +10,19 @@ import { homedir, tmpdir } from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { distributionRoot } from '../../scripts/dev/distribution.mjs';
 import {
+  acpEntryIdentity,
   createHarnessInstallations,
   dshDesktopCommands,
+  kimiLoginCommand,
   probeHarness,
   probeHarnessVersion,
 } from '../../apps/runtime-service/dist/install/harness-tools.js';
 import { createDshSetupManager } from '../../apps/runtime-service/dist/install/dsh-setup.js';
+import {
+  createKimiSetupManager,
+  parseKimiLoginDeviceCode,
+} from '../../apps/runtime-service/dist/install/kimi-setup.js';
+import { kimiRelease } from '../../apps/runtime-service/dist/install/kimi.js';
 import {
   applyGeminiAuthEnvironment,
   createGeminiSetupManager,
@@ -114,8 +121,31 @@ test('dsh install reuses a verified prerelease and shares its probe across concu
   assert.deepEqual(result, [expected, expected]);
   assert.equal(await readFile(trace, 'utf8'), 'initialize\n');
   assert.equal(manager.installPlans().dsh.privateNode, true);
+  assert.equal(manager.installPlans()['qwen-code'].version, '0.30.9');
+  assert.equal(manager.installPlans()['qwen-code'].privateNode, true);
+  assert.ok((manager.installPlans()['qwen-code'].estimatedBytes ?? 0) > 0);
   await manager.install('dsh');
   assert.notEqual(manager.progress()[0].attemptId, attempt.attemptId);
+});
+
+test('Qwen Code entry identity changes with Qwen settings and credential revisions', async (t) => {
+  const dir = await temporary(t);
+  const qwenHome = join(dir, 'qwen-home');
+  await mkdir(qwenHome, { recursive: true });
+  const env = { QWEN_HOME: qwenHome };
+  const entry = { command: process.execPath, args: [], version: '0.30.9' };
+  const initial = await acpEntryIdentity(entry, { kind: 'qwen-code', env });
+  assert.equal(await acpEntryIdentity(entry, { kind: 'qwen-code', env }), initial);
+  await writeFile(join(qwenHome, 'settings.json'), JSON.stringify({ model: { name: 'first' } }));
+  const afterSettings = await acpEntryIdentity(entry, { kind: 'qwen-code', env });
+  assert.notEqual(afterSettings, initial);
+  await writeFile(join(qwenHome, 'oauth_creds.json'), JSON.stringify({ access_token: 'token' }));
+  const afterCredentials = await acpEntryIdentity(entry, { kind: 'qwen-code', env });
+  assert.notEqual(afterCredentials, afterSettings);
+  assert.equal(
+    await acpEntryIdentity(entry, { kind: 'dsh', env }),
+    await acpEntryIdentity(entry, { kind: 'dsh', env }),
+  );
 });
 
 test('DeepSeek Harness desktop launchers cover the default and registered install locations', () => {
@@ -1144,4 +1174,230 @@ console.log(process.argv.includes('--version') ? '1.19.6' : 'serve');`,
   const recovered = await manager.discover('opencode', true);
   assert.equal(recovered?.command, wrapper);
   assert.equal(recovered?.version, '1.19.6');
+});
+
+test('Kimi managed installation reuses PATH before managed entry and tracks local auth file revisions', async (t) => {
+  const dir = await temporary(t);
+  usePath(t, dir);
+  const impostor = join(dir, cliName('kimi'));
+  await writeFile(impostor, await cliFixture("console.log('2.11.0')"), { mode: 0o700 });
+  assert.equal(await probeHarness('kimi', { command: impostor, args: [] }), undefined);
+
+  const mockKimi = join(
+    dirname(fileURLToPath(import.meta.url)),
+    '../../packages/harness-driver-kimi/tests/fixtures/mock-acp.mjs',
+  );
+  assert.equal(
+    await probeHarness('kimi', { command: process.execPath, args: [mockKimi] }),
+    '2.10.2',
+  );
+
+  const managedBinary = join(
+    dir,
+    'harnesses/tools/kimi-2.11.0-managed',
+    process.platform === 'win32' ? 'kimi.exe' : 'kimi',
+  );
+  await mkdir(dirname(managedBinary), { recursive: true });
+  await writeFile(
+    managedBinary,
+    await cliFixture(
+      `process.env.MOCK_KIMI_VERSION = '2.11.0'; import(${JSON.stringify(pathToFileURL(mockKimi).href)})`,
+    ),
+    { mode: 0o700 },
+  );
+
+  // Verify standalone release metadata for all supported platforms uses code.kimi.com + SHA-256.
+  for (const target of [
+    'darwin-arm64',
+    'darwin-x64',
+    'linux-arm64',
+    'linux-x64',
+    'windows-arm64',
+    'windows-x64',
+  ]) {
+    const release = kimiRelease(target);
+    assert.ok(release.url.startsWith('https://code.kimi.com/kimi-code/binaries/2.11.0/'));
+    assert.match(release.sha256, /^[a-f0-9]{64}$/);
+    assert.equal(release.binary, target.startsWith('windows-') ? 'kimi.exe' : 'kimi');
+  }
+  assert.throws(() => kimiRelease('freebsd-x64'), /harness_install_unsupported/);
+
+  const manager = createHarnessInstallations(dir, dir);
+  assert.deepEqual(manager.installPlans().kimi, {
+    version: '2.11.0',
+    estimatedBytes: 61_957_754,
+    privateNode: false,
+  });
+  const expectedManaged = { command: managedBinary, args: [], version: '2.11.0' };
+  assert.deepEqual(await manager.discover('kimi', true), expectedManaged);
+  assert.deepEqual(await manager.install('kimi'), expectedManaged);
+
+  const { stdout } = await promisify(execFile)(
+    process.execPath,
+    [join(distributionRoot, 'dist/desktop.js'), 'inspect-onboarding-harnesses', dir, dir],
+    { env: { ...process.env, HOME: dir, USERPROFILE: dir, PATH: dir } },
+  );
+  const early = JSON.parse(stdout);
+  assert.equal(early.kimi, true);
+  assert.equal(early.kimiLoginCommand, kimiLoginCommand(expectedManaged));
+
+  // External PATH entry takes precedence over the managed installation.
+  const externalCli = await cliFixture(
+    `process.env.MOCK_KIMI_VERSION = '2.11.0'; import(${JSON.stringify(pathToFileURL(mockKimi).href)})`,
+  );
+  await writeFile(impostor, externalCli, { mode: 0o700 });
+  assert.deepEqual(await manager.discover('kimi', true), {
+    command: impostor,
+    args: [],
+    version: '2.11.0',
+  });
+  assert.deepEqual(await manager.install('kimi'), {
+    command: impostor,
+    args: [],
+    version: '2.11.0',
+  });
+
+  // acpEntryIdentity tracks local Kimi credential revisions so Recheck sees external kimi login updates.
+  const kimiHome = join(dir, '.kimi-code');
+  const credFile = join(kimiHome, 'credentials', 'kimi-code.json');
+  const env = { HOME: dir, USERPROFILE: dir, KIMI_CODE_HOME: kimiHome };
+  const idBefore = await acpEntryIdentity(expectedManaged, { kind: 'kimi', env });
+  await mkdir(dirname(credFile), { recursive: true });
+  await writeFile(credFile, JSON.stringify({ access_token: 'tok-1' }));
+  const idAfterFirst = await acpEntryIdentity(expectedManaged, { kind: 'kimi', env });
+  assert.notEqual(idAfterFirst, idBefore);
+  await delay(20);
+  await writeFile(credFile, JSON.stringify({ access_token: 'tok-2-longer' }));
+  const idAfterUpdate = await acpEntryIdentity(expectedManaged, { kind: 'kimi', env });
+  assert.notEqual(idAfterUpdate, idAfterFirst);
+});
+
+test('Kimi setup manager runs browser sign-in with cancellation, invalidation, and credential probing', async (t) => {
+  const dir = await temporary(t);
+  const kimiHome = join(dir, '.kimi-code');
+  const credFile = join(kimiHome, 'credentials', 'kimi-code.json');
+  const waitFlag = join(dir, 'hold-login');
+  await writeFile(waitFlag, 'hold');
+
+  const prevHome = process.env.HOME;
+  const prevKimiHome = process.env.KIMI_CODE_HOME;
+  const prevShare = process.env.KIMI_SHARE_DIR;
+  const prevApiKey = process.env.KIMI_API_KEY;
+  process.env.HOME = dir;
+  process.env.KIMI_CODE_HOME = kimiHome;
+  process.env.KIMI_SHARE_DIR = join(dir, '.kimi');
+  delete process.env.KIMI_API_KEY;
+  t.after(() => {
+    if (prevHome === undefined) delete process.env.HOME;
+    else process.env.HOME = prevHome;
+    if (prevKimiHome === undefined) delete process.env.KIMI_CODE_HOME;
+    else process.env.KIMI_CODE_HOME = prevKimiHome;
+    if (prevShare === undefined) delete process.env.KIMI_SHARE_DIR;
+    else process.env.KIMI_SHARE_DIR = prevShare;
+    if (prevApiKey === undefined) delete process.env.KIMI_API_KEY;
+    else process.env.KIMI_API_KEY = prevApiKey;
+  });
+
+  const mockKimi = join(
+    dirname(fileURLToPath(import.meta.url)),
+    '../../packages/harness-driver-kimi/tests/fixtures/mock-acp.mjs',
+  );
+  const regionLog = join(dir, 'region-log.txt');
+  const wrapper = join(dir, 'kimi-login-wrapper.mjs');
+  await writeFile(
+    wrapper,
+    `import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
+const credFile = ${JSON.stringify(credFile)};
+const waitFlag = ${JSON.stringify(waitFlag)};
+const regionLog = ${JSON.stringify(regionLog)};
+if (process.argv[2] === 'login') {
+  const idx = process.argv.indexOf('--region');
+  const region = idx >= 0 ? process.argv[idx + 1] : 'mainland-cn';
+  appendFileSync(regionLog, region + '\\n');
+  const code = region === 'global' ? 'GLOB-1234' : 'ABCD-EFGH';
+  const host = region === 'global' ? 'auth.kimi.ai' : 'auth.kimi.com';
+  process.stderr.write(
+    \`\\nOpening browser for Kimi device login: https://\${host}/activate?user_code=\${code}\\n\` +
+    \`If the browser did not open, paste the URL above and enter code: \${code}\\n\` +
+    \`Code expires in 1800s.\\nWaiting for authorization to complete…\\n\`,
+  );
+  while (existsSync(waitFlag)) {
+    await new Promise((r) => setTimeout(r, 40));
+  }
+  mkdirSync(dirname(credFile), { recursive: true });
+  writeFileSync(credFile, JSON.stringify({ access_token: 'oauth-token', region }));
+  process.exit(0);
+}
+process.env.MOCK_KIMI_REQUIRE_CREDENTIAL_FILE = '1';
+await import(${JSON.stringify(pathToFileURL(mockKimi).href)});
+`,
+  );
+
+  // Verify ANSI-safe stderr device-code parser accepts HTTPS URLs and ignores non-HTTPS URLs.
+  assert.deepEqual(
+    parseKimiLoginDeviceCode(
+      '\x1b[36mOpening browser for Kimi device login: https://auth.kimi.ai/activate?user_code=GLOB-1234\x1b[0m\n' +
+        'If the browser did not open, paste the URL above and enter code: glob-1234\n',
+    ),
+    {
+      verificationUrl: 'https://auth.kimi.ai/activate?user_code=GLOB-1234',
+      userCode: 'GLOB-1234',
+    },
+  );
+  assert.deepEqual(
+    parseKimiLoginDeviceCode('Opening: http://insecure.example/auth\nenter code: SAFE-9999\n'),
+    { userCode: 'SAFE-9999' },
+  );
+
+  let invalidated = 0;
+  const setup = createKimiSetupManager({
+    discover: async () => ({ command: process.execPath, args: [wrapper], version: '2.11.0' }),
+    localRuntime: true,
+    invalidate: async () => {
+      invalidated += 1;
+    },
+  });
+  t.after(() => setup.dispose());
+
+  const initial = await setup.status(true);
+  assert.equal(initial.installed, true);
+  assert.equal(initial.providerConfigured, false);
+  assert.equal(initial.modelReady, false);
+  assert.equal(initial.actionPending, false);
+  assert.equal(initial.region, 'mainland-cn');
+
+  // Start global browser login while waitFlag holds the process open: parses URL/code, then cancels.
+  const started = await setup.start(true, 'global');
+  assert.equal(started.status, 'started');
+  assert.equal(started.setup.actionPending, true);
+  assert.equal(started.setup.region, 'global');
+  assert.equal(started.setup.verificationUrl, 'https://auth.kimi.ai/activate?user_code=GLOB-1234');
+  assert.equal(started.setup.userCode, 'GLOB-1234');
+  assert.match(started.setup.commandHint ?? '', /--region global/);
+
+  const cancelled = await setup.cancel(true);
+  assert.equal(cancelled.status, 'cancelled');
+  assert.equal(cancelled.setup.actionPending, false);
+  assert.equal(cancelled.setup.verificationUrl, undefined);
+  assert.equal(cancelled.setup.userCode, undefined);
+  assert.equal(cancelled.setup.modelReady, false);
+
+  // Allow login to finish and verify immediate invalidation + model readiness + cleared device code.
+  await rm(waitFlag, { force: true });
+  const completed = await setup.start(true, 'mainland-cn');
+  for (let i = 0; i < 50 && (await setup.status(true)).actionPending; i++) {
+    await delay(40);
+  }
+  const finalStatus = completed.status === 'completed' ? completed.setup : await setup.status(true);
+  assert.equal(finalStatus.providerConfigured, true);
+  assert.equal(finalStatus.modelReady, true);
+  assert.equal(finalStatus.actionPending, false);
+  assert.equal(finalStatus.verificationUrl, undefined);
+  assert.equal(finalStatus.userCode, undefined);
+  assert.ok(invalidated >= 1);
+  assert.deepEqual((await readFile(regionLog, 'utf8')).trim().split('\n'), [
+    'global',
+    'mainland-cn',
+  ]);
 });

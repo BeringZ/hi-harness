@@ -1,4 +1,4 @@
-import { Icon } from '../../ui/components.js';
+import type { InstallableHarnessKind } from '@hi-harness/contracts';
 import type { ReactNode } from 'react';
 import { harnessLabels, runtimeIcons } from '../harnesses/runtime-labels.js';
 import { LoadingSpinner } from '../../ui/loading.js';
@@ -19,7 +19,7 @@ export function SetupRuntimeChoice({
   action,
   children,
 }: {
-  kind: keyof typeof harnessLabels;
+  kind: InstallableHarnessKind;
   profileId?: string | undefined;
   showProfile?: boolean;
   checked?: boolean;
@@ -44,7 +44,7 @@ export function SetupRuntimeChoice({
       <div className="gd-line">
         <label className="gd-label">
           <span className="gd-logo" data-id={kind}>
-            {runtimeIcons[kind] ? <img src={runtimeIcons[kind]} alt="" /> : <Icon name="chip" />}
+            <img src={runtimeIcons[kind]} alt="" />
           </span>
           <span className="gd-identity">
             <strong title={title}>{title}</strong>

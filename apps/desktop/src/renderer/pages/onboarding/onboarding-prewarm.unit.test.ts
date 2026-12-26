@@ -66,6 +66,7 @@ test('beginAgentScan batches /v1/runtime-profiles?view=selection and falls back 
     { kind: 'antigravity', desktopMain: undefined },
     { kind: 'gemini', desktopMain: undefined },
     { kind: 'dsh', desktopMain: undefined },
+    { kind: 'qwen-code', desktopMain: undefined },
     { kind: 'kimi', desktopMain: undefined },
   ];
   const calls: Array<{
@@ -109,7 +110,7 @@ test('beginAgentScan batches /v1/runtime-profiles?view=selection and falls back 
   assert.deepEqual(fallback.failedKinds, ['pi']);
 });
 
-test('beginAgentScan discovers Kimi as the only ready runtime without managed installation', async () => {
+test('beginAgentScan discovers Kimi when it is the only ready runtime', async () => {
   const kimi = profile('kimi', 'kimi', 'ready');
   const calls: Array<{
     kind: RuntimeKind | undefined;

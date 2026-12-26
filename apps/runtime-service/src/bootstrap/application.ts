@@ -6,7 +6,9 @@ import { homedir } from 'node:os';
 import {
   acpEntryIdentity,
   claudeCodeLoginCommand,
+  kimiLoginCommand,
   openCodeTransport,
+  qwenCodeSignInCommand,
   harnessKinds,
   installPluginPackage,
   latestPluginRelease,
@@ -14,6 +16,7 @@ import {
 import { runPluginCommandFromChat } from '../plugins/install-command.js';
 import { createDshSetupManager } from '../install/dsh-setup.js';
 import { createGeminiSetupManager } from '../install/gemini-setup.js';
+import { createKimiSetupManager } from '../install/kimi-setup.js';
 import { builtInIdeas } from '../plugins/ideas.js';
 import { createRuntimeFollowups } from './conversations/followups.js';
 import { createRuntimeVoiceCalls } from './conversations/voice-calls.js';
@@ -2879,6 +2882,15 @@ async function startWithProvider(
       config.gateway.host === '127.0.0.1' ||
       config.gateway.host === 'localhost' ||
       config.gateway.host === '::1';
+    const kimiSetup =
+      installs &&
+      createKimiSetupManager({
+        discover: () => installs.discover('kimi'),
+        localRuntime: !!hostOwner,
+        invalidate: async () => {
+          await nativeRuntime?.runtimes.invalidateManagedCredentials('kimi');
+        },
+      });
     const dshSetup =
       installs &&
       createDshSetupManager({
@@ -2927,18 +2939,25 @@ async function startWithProvider(
             kinds.map(async (kind) => {
               const entry = await installs.discover(kind, true);
               if (
-                requestedKind &&
-                (kind === 'dsh' || kind === 'claude-code' || kind === 'opencode')
+                kind === 'dsh' ||
+                kind === 'claude-code' ||
+                kind === 'opencode' ||
+                kind === 'qwen-code' ||
+                kind === 'kimi'
               )
                 await nativeRuntime?.runtimes.invalidateManagedEntry(
                   kind,
-                  await acpEntryIdentity(entry),
+                  await acpEntryIdentity(entry, { kind }),
                 );
               else if (requestedKind && (!entry || entry.unsupportedOpenCode))
                 await nativeRuntime?.runtimes.invalidateManagedEntry(kind);
               status[kind] = Boolean(entry && !entry.unsupportedOpenCode);
               if (kind === 'claude-code' && entry && canManage)
                 status.claudeCodeLoginCommand = claudeCodeLoginCommand(entry);
+              if (kind === 'qwen-code' && entry && canManage)
+                status.qwenCodeSignInCommand = qwenCodeSignInCommand(entry);
+              if (kind === 'kimi' && entry && canManage)
+                status.kimiLoginCommand = kimiLoginCommand(entry);
               if (kind === 'opencode' && entry?.version && !entry.unsupportedOpenCode) {
                 status.openCodeVersion = entry.version;
                 if (openCodeTransport(entry.version) === 'acp')
@@ -2953,15 +2972,16 @@ async function startWithProvider(
         async install(kind) {
           const before = kind === 'codex' ? await installs.discover(kind) : undefined;
           const entry = await installs.install(kind);
-          if (kind === 'claude-code')
+          if (kind === 'claude-code' || kind === 'kimi')
             await nativeRuntime?.runtimes.invalidateManagedEntry(
               kind,
-              await acpEntryIdentity(entry),
+              await acpEntryIdentity(entry, { kind }),
             );
           else if (
             kind === 'antigravity' ||
             kind === 'gemini' ||
             kind === 'dsh' ||
+            kind === 'qwen-code' ||
             (kind === 'codex' && before?.command !== entry.command)
           )
             await nativeRuntime?.runtimes.invalidateManagedEntry(kind);
@@ -2993,11 +3013,17 @@ async function startWithProvider(
           },
         }),
         setupStatus: (kind, canManage) =>
-          kind === 'dsh'
-            ? dshSetup!.status(kind, canManage)
-            : keySetups[kind]!.status(kind, canManage),
-        startConfigure: () => dshSetup!.startDshConfigure(true),
-        cancelConfigure: () => dshSetup!.cancelDshConfigure(true),
+          kind === 'kimi'
+            ? kimiSetup!.status(canManage)
+            : kind === 'dsh'
+              ? dshSetup!.status(kind, canManage)
+              : keySetups[kind]!.status(kind, canManage),
+        startConfigure: (kind, configureOptions) =>
+          kind === 'kimi'
+            ? kimiSetup!.start(true, configureOptions?.region)
+            : dshSetup!.startDshConfigure(true),
+        cancelConfigure: (kind) =>
+          kind === 'kimi' ? kimiSetup!.cancel(true) : dshSetup!.cancelDshConfigure(true),
         configureGemini: (input, kind) => keySetups[kind]!.configure(input, true),
       };
     const { sidechatTitleSettings, outputReviewModels } =
@@ -3498,6 +3524,7 @@ async function startWithProvider(
           for (const [stage, close] of [
             ['mobile_reminders', () => reminders.close()],
             ['external_login', () => externalLogin?.close()],
+            ['kimi_setup', () => kimiSetup?.dispose()],
             ['dsh_setup', () => dshSetup?.dispose()],
             ['browser_companion', () => browserConnection?.close() ?? Promise.resolve()],
             ['hub_access', () => remoteAccessManager?.close() ?? Promise.resolve()],

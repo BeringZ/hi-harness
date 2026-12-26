@@ -51,4 +51,9 @@ test('KimiDriver validates configuration strictly before spawning', () => {
     () => new KimiDriver({ cwd: process.cwd(), timeoutMs: 2_147_483_648 }),
     /Invalid Kimi timeout/,
   );
+  assert.throws(
+    () => new KimiDriver({ cwd: process.cwd(), probeOnly: 'yes' }),
+    /probeOnly must be a boolean/,
+  );
+  assert.ok(new KimiDriver({ cwd: process.cwd(), probeOnly: true }) instanceof KimiDriver);
 });

@@ -103,11 +103,12 @@ type AgentScan = {
 // Probe these profiles directly so a working custom command also remains selectable.
 function needsProfileProbe(kind: RuntimeKind) {
   return (
-    kind === 'kimi' ||
     kind === 'dsh' ||
     kind === 'claude-code' ||
     kind === 'gemini' ||
-    kind === 'antigravity'
+    kind === 'antigravity' ||
+    kind === 'qwen-code' ||
+    kind === 'kimi'
   );
 }
 
@@ -527,13 +528,12 @@ function AgentSelection({
     (item) =>
       !checkingKind(item.kind) &&
       !item.recovering &&
-      (item.kind === 'kimi' ||
-        (isInstallableHarnessKind(item.kind) &&
-          !isInstalling(tasks[item.kind]) &&
-          !setup.active[item.kind] &&
-          (needsProfileProbe(item.kind) ||
-            (item.kind === 'opencode' && installed.unsupportedOpenCode) ||
-            installed[item.kind] !== false))) &&
+      isInstallableHarnessKind(item.kind) &&
+      !isInstalling(tasks[item.kind]) &&
+      !setup.active[item.kind] &&
+      (needsProfileProbe(item.kind) ||
+        (item.kind === 'opencode' && installed.unsupportedOpenCode) ||
+        installed[item.kind] !== false) &&
       (item.availability === 'ready' || (item.kind === 'codex' && codex?.state === 'ready')) &&
       (item.kind !== 'codex' ||
         !bridge ||
@@ -656,6 +656,8 @@ function AgentSelection({
             'gemini',
             'claude-code',
             'dsh',
+            'qwen-code',
+            'kimi',
           ]);
         } finally {
           if (current()) setDetectionPending(false);
@@ -722,8 +724,8 @@ function AgentSelection({
       if (desktopIdentity() !== identity) return;
       setMore(false);
       setQuery('');
-      if (kind === 'claude-code' && !wasInstalled) {
-        setDrawer('claude-code');
+      if ((kind === 'claude-code' || kind === 'kimi') && !wasInstalled) {
+        setDrawer(kind);
         setInstalled((current) => {
           if (current[kind] !== false) return current;
           const next = { ...current };
@@ -935,7 +937,7 @@ function AgentSelection({
         index === 0 &&
         !missing &&
         !repair &&
-        ((kind === 'kimi' && !item) ||
+        ((kind === 'kimi' && !item && installed[kind] !== false) ||
           (nativeCodex && !!codex && codex.state !== 'missing') ||
           (kind === 'claude-code' && installed[kind] === true && !!installed.canManage));
       const expanded = configurable && drawer === kind && !checking && !pending;
@@ -1044,6 +1046,10 @@ function AgentSelection({
                         : 'disconnected'
                   }
                   unavailableKind={kimiUnavailableKind}
+                  canManage={installed.canManage === true}
+                  loginCommand={installed.kimiLoginCommand}
+                  disabled={blocked}
+                  onRefreshed={recheck}
                 />
               ) : kind === 'codex' && codex ? (
                 <>

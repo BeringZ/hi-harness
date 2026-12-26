@@ -5,16 +5,18 @@ import { en, zhCN } from '../../i18n/locale-messages.js';
 import {
   harnessLabels,
   runtimeIcon,
+  runtimeIcons,
   runtimeSearch,
   runtimeDisplayOrder,
 } from './runtime-labels.js';
 import { KIMI_DOCS_URL, KIMI_LOGIN_COMMAND, classifyKimiUnavailable } from './kimi-status.js';
 
-test('Kimi is registered as discoverable-only with canonical label and generic icon fallback', () => {
+test('Kimi is registered as an installable harness with dedicated icon and canonical label', () => {
   assert.equal(runtimeKinds.includes('kimi'), true);
-  assert.equal(isInstallableHarnessKind('kimi'), false);
+  assert.equal(isInstallableHarnessKind('kimi'), true);
   assert.equal(harnessLabels.kimi, 'Kimi Code CLI');
-  assert.equal(runtimeIcon('kimi'), undefined);
+  assert.equal(runtimeIcons.kimi, './source-kimi.svg');
+  assert.equal(runtimeIcon('kimi'), './source-kimi.svg');
   assert.equal(runtimeDisplayOrder.filter((kind) => kind === 'kimi').length, 1);
   assert.ok(runtimeSearch('Kimi Code').matches('kimi'));
   assert.ok(runtimeSearch('Moonshot').matches('kimi'));
@@ -47,11 +49,22 @@ test('Kimi and binary effort localization keys stay synchronized across English 
   const keys = [
     'desktop.modelPicker.effort.on',
     'desktop.chat.kimiAuthorization',
+    'settings.runtime.kimi',
     'settings.harnessSettings.usesYourConfiguredKimi',
-    'settings.harnessSettings.kimiExternalInstallHint',
     'settings.harnessSettings.kimiCliMissing',
     'settings.harnessSettings.kimiAuthRequired',
     'settings.harnessSettings.kimiSignIn',
+    'settings.harnessSettings.kimiLoginButton',
+    'settings.harnessSettings.kimiReloginButton',
+    'settings.harnessSettings.kimiLoginPending',
+    'settings.harnessSettings.kimiLoginFailed',
+    'settings.harnessSettings.kimiRegionLabel',
+    'settings.harnessSettings.kimiRegionCn',
+    'settings.harnessSettings.kimiRegionGlobal',
+    'settings.harnessSettings.kimiDeviceFallback',
+    'settings.harnessSettings.kimiOpenVerificationUrl',
+    'settings.harnessSettings.kimiDeviceCodeLabel',
+    'settings.harnessSettings.kimiCopyCode',
     'settings.harnessSettings.kimiCopyCommand',
     'settings.harnessSettings.kimiDocsLink',
     'settings.harnessSettings.kimiModelDiscoveryNote',

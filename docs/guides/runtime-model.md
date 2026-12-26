@@ -91,7 +91,7 @@ Open **Model usage → Background quota** in Settings to see the current cycle's
 
 ## Development builds
 
-The following changes are available in builds from `main` after v1.2.0. These builds also support [Gemini CLI](../reference/runtimes.md#antigravity-and-gemini-cli-credentials).
+The following changes are available in builds from `main` after v1.2.0. These builds also support [Gemini CLI](../reference/runtimes.md#antigravity-and-gemini-cli-credentials), Qwen Code (`qwen`), and [Kimi Code CLI](../reference/runtimes.md#kimi-code-cli) (`kimi`).
 
 In **Settings → Runtime**, the current runtime is listed first, followed by runtimes ready to use and runtimes that need setup or are unavailable. Open a runtime row for its connection status and settings.
 
@@ -123,6 +123,12 @@ With an API key, hi harness adds chat models from the Gemini API only when the i
 
 Saving or clearing an API key keeps your existing Antigravity side chats and host settings. Development builds install CLI version 1.5.31. The new **Accept edits** mode lets Antigravity edit files in the workspace automatically. Other actions, including commands, keep their approval rules.
 
+### Qwen Code in development builds
+
+Qwen Code uses `qwen --acp`. If no working CLI is available, select **Install** to install a private copy without changing the system `PATH`. Qwen Code reuses the provider configuration and sign-in saved in `~/.qwen/settings.json` or environment variables. To sign in or change providers, run `qwen` on the Runtime host and complete `/auth`, then select **Check again**.
+
+The driver keeps the CLI's native model list and reasoning options. Permission rules follow the selected in-session mode: **Request approval** uses the CLI default or plan rules, **Auto** maps to auto-edit when available, and **Full access** maps to the CLI's YOLO mode after confirmation.
+
 ### Claude Code in development builds
 
 During initial setup, hi harness checks whether the Claude Code profile can start on the Runtime host, including profiles with a custom command. If no working CLI is available, a host administrator can select **Install** during setup or in **Settings → Runtime**. The Runtime installs and checks a private copy without changing the system `PATH`.
@@ -131,9 +137,9 @@ Claude Code uses the host’s existing sign-in and settings. If you need to sign
 
 ### Kimi Code CLI in development builds
 
-Install Kimi Code CLI yourself on the Runtime host using the [official getting started guide](https://moonshotai.github.io/kimi-code/en/guides/getting-started.html). Development builds detect an existing `kimi` binary on the Runtime host’s `PATH` or an explicit `command` configured for the profile. hi harness does not bundle or auto-install Kimi Code CLI.
+Kimi Code CLI uses `kimi acp`. Development builds detect and reuse an existing `kimi` binary on the Runtime host’s `PATH` (or `~/.kimi-code/bin`) or an explicit `command` configured for the profile. If no working CLI is available, a host administrator can select **Install** during onboarding or in **Settings → Runtime** to download the official standalone Kimi Code CLI binary (verified by SHA-256) into the Runtime’s private tools directory without modifying the system `PATH`.
 
-Sign in on the Runtime host with `kimi login`. Model discovery alone does not confirm that the account can run inference: an account may list models and still return `AUTH_REQUIRED` (`-32000` / `model_authorization_failed`) on the first prompt if sign-in, subscription, or account access is missing. Run `kimi login` on the Runtime host and verify account access before retrying.
+On a local, single-owner Runtime host, choose your account region (**Mainland China (`kimi.com`)** or **Global (`kimi.ai`)**) and select **Sign in to Kimi** in onboarding or **Settings → Runtime → Kimi Code CLI** to launch `kimi login` in your browser, show the fallback verification link and device code, cancel automatically if you close the panel, and refresh available models once authorization completes. On remote or headless hosts, copy and run `kimi login` (or `kimi login --region global` for `kimi.ai` accounts) in a terminal on the service host, then select **Check again**. Model discovery alone does not confirm that the account can run inference: an account may list models and still return `AUTH_REQUIRED` (`-32000` / `model_authorization_failed`) on the first prompt if sign-in, subscription, or account access is missing.
 
 The picker shows the models and model-specific thinking levels advertised by the CLI (for example `low`/`high`/`max` or `on`/`off`). Switching models never carries over an unsupported thinking level from the previous model. Sessions default to **Request approval** (`ask`) with one-time decisions; hi harness does not switch Kimi into `yolo` mode by default. Image and text file attachments are forwarded according to the capabilities advertised by the CLI.
 

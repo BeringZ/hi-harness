@@ -156,13 +156,17 @@ test('filterInstalledProfiles and loadSelectableProfiles align with installed ru
     ).map((p) => p.profileId),
     ['pi'],
   );
-  // Discoverable non-installable runtimes like Kimi remain selectable even when absent from installations.
+  // Kimi aligns with installed runtimes: hidden when explicitly uninstalled, selectable when installed or unspecified.
   const kimiOnly: ChatProfile[] = [
     { profileId: 'kimi', kind: 'kimi', hostId: 'local', availability: 'ready' },
   ];
   assert.deepEqual(
     filterInstalledProfiles(kimiOnly, { codex: false, pi: false }).map((p) => p.profileId),
     ['kimi'],
+  );
+  assert.deepEqual(
+    filterInstalledProfiles(kimiOnly, { kimi: false }).map((p) => p.profileId),
+    [],
   );
   const calls: string[] = [];
   const store = createRuntimeCatalogs(

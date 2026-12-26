@@ -1434,16 +1434,31 @@ export const zhCN = {
     '使用服务主机上的 Antigravity CLI（agy），可用已有登录或 Gemini API Key。',
   'settings.harnessSettings.usesYourConfiguredGemini':
     '使用本机已安装的 Gemini CLI（gemini）及其账号或 API Key 模型。',
+  'settings.harnessSettings.usesYourConfiguredQwenCode':
+    '使用本机已安装的 Qwen Code（qwen）及其账号、服务商配置和模型。',
+  'settings.harnessSettings.qwenCodeSignIn':
+    '如需登录，请在服务主机终端运行下面的命令，然后输入 /auth 完成配置，再点击「重新检测」。',
   'settings.harnessSettings.usesYourConfiguredKimi':
-    '使用服务主机上已安装的 Kimi Code CLI（kimi）及其登录状态和模型。',
-  'settings.harnessSettings.kimiExternalInstallHint':
-    'Kimi Code CLI 需要在服务主机上单独安装，当前版本不提供内置安装。',
+    '使用服务主机上的 Kimi Code CLI（kimi）及其登录状态和模型。',
   'settings.harnessSettings.kimiCliMissing':
-    '服务主机上未检测到可用的 Kimi Code CLI。请先在服务主机安装 kimi，然后点击「重新检测」。',
+    '服务主机上未检测到可用的 Kimi Code CLI。可在此安装，或在服务主机安装后点击「重新检测」。',
   'settings.harnessSettings.kimiAuthRequired':
-    'Kimi Code CLI 需要授权或检查账号权限。请在服务主机运行 kimi login 并确认订阅状态，然后重试。',
+    'Kimi Code CLI 需要登录或确认账号权限。请点击「登录 Kimi」或在终端运行 kimi login，并确认订阅状态。',
   'settings.harnessSettings.kimiSignIn':
-    '请在服务主机的终端运行以下命令登录，并确认账号有可用的访问权限，然后点击「重新检测」。',
+    '可在浏览器中直接登录 Kimi；若连接到远端或无桌面环境的主机，可在终端运行以下命令后点击「重新检测」。',
+  'settings.harnessSettings.kimiLoginButton': '登录 Kimi',
+  'settings.harnessSettings.kimiReloginButton': '重新登录',
+  'settings.harnessSettings.kimiLoginPending': '请在浏览器中完成登录…',
+  'settings.harnessSettings.kimiLoginFailed':
+    '未能完成 Kimi 登录。请检查浏览器授权和账号权限后重试，或在终端运行 kimi login。',
+  'settings.harnessSettings.kimiRegionLabel': '账号区域',
+  'settings.harnessSettings.kimiRegionCn': '中国大陆（kimi.com）',
+  'settings.harnessSettings.kimiRegionGlobal': '国际站（kimi.ai）',
+  'settings.harnessSettings.kimiDeviceFallback':
+    '若浏览器未自动打开，可手动打开授权链接并输入授权码：',
+  'settings.harnessSettings.kimiOpenVerificationUrl': '打开授权页面 ↗',
+  'settings.harnessSettings.kimiDeviceCodeLabel': '授权码',
+  'settings.harnessSettings.kimiCopyCode': '复制授权码',
   'settings.harnessSettings.kimiCopyCommand': '复制命令',
   'settings.harnessSettings.kimiDocsLink': '查看 Kimi Code CLI 文档 ↗',
   'settings.harnessSettings.kimiModelDiscoveryNote':
@@ -3606,9 +3621,11 @@ export const zhCN = {
   'settings.runtime.pi': '使用已配置的模型，也可以添加新模型。',
   'settings.runtime.openclaw': '安装后连接 OpenClaw 网关。',
   'settings.runtime.gemini': '使用 Google 账号登录，或配置 API Key。',
+  'settings.runtime.qwen-code': '沿用 Qwen Code 的配置，并在终端完成登录或 /auth。',
   'settings.runtime.opencode': '连接服务主机上的 OpenCode，沿用已有凭据。',
   'settings.runtime.antigravity': '安装后使用 Google 账号登录。',
   'settings.runtime.dsh': '沿用已有的模型配置，或添加 API Key。',
+  'settings.runtime.kimi': '安装或沿用 Kimi Code CLI，并在浏览器中登录。',
   'settings.runtimeModels.noSelection': '当前会话未指定模型。',
   'settings.harnessSettings.currentRuntime': '当前 Runtime',
   'settings.harnessSettings.readyRuntimes': '可直接使用',
@@ -5626,16 +5643,31 @@ export const en = {
     'Uses Antigravity CLI (agy) on the Runtime host with your existing sign-in or a Gemini API key.',
   'settings.harnessSettings.usesYourConfiguredGemini':
     'Uses your installed Gemini CLI (gemini) and account or API key models.',
+  'settings.harnessSettings.usesYourConfiguredQwenCode':
+    'Uses your installed Qwen Code CLI (qwen), account or provider configuration, and models.',
+  'settings.harnessSettings.qwenCodeSignIn':
+    'To sign in, run the command below on the service host, then enter /auth, and select Check again.',
   'settings.harnessSettings.usesYourConfiguredKimi':
-    'Uses your installed Kimi Code CLI (kimi), sign-in state, and models on the service host.',
-  'settings.harnessSettings.kimiExternalInstallHint':
-    'Kimi Code CLI must be installed separately on the service host. Managed installation is not available yet.',
+    'Uses Kimi Code CLI (kimi), sign-in state, and models on the service host.',
   'settings.harnessSettings.kimiCliMissing':
-    'No usable Kimi Code CLI was found on the service host. Install kimi on the service host, then select Check again.',
+    'No usable Kimi Code CLI was found on the service host. Install it here or on the service host, then select Check again.',
   'settings.harnessSettings.kimiAuthRequired':
-    'Kimi Code CLI requires sign-in or account access. Run kimi login on the service host and check your subscription, then try again.',
+    'Kimi Code CLI requires sign-in or account access. Select Sign in to Kimi or run kimi login, and verify your subscription.',
   'settings.harnessSettings.kimiSignIn':
-    'Run the command below in a terminal on the service host to sign in, verify your account access, and then select Check again.',
+    'Sign in directly through your browser, or run the command below on remote or headless hosts and select Check again.',
+  'settings.harnessSettings.kimiLoginButton': 'Sign in to Kimi',
+  'settings.harnessSettings.kimiReloginButton': 'Sign in again',
+  'settings.harnessSettings.kimiLoginPending': 'Continue sign-in in your browser…',
+  'settings.harnessSettings.kimiLoginFailed':
+    'Could not complete Kimi sign-in. Check browser authorization and account access, or run kimi login in a terminal.',
+  'settings.harnessSettings.kimiRegionLabel': 'Account region',
+  'settings.harnessSettings.kimiRegionCn': 'Mainland China (kimi.com)',
+  'settings.harnessSettings.kimiRegionGlobal': 'Global (kimi.ai)',
+  'settings.harnessSettings.kimiDeviceFallback':
+    'If your browser did not open, open the link below and enter this code:',
+  'settings.harnessSettings.kimiOpenVerificationUrl': 'Open sign-in link ↗',
+  'settings.harnessSettings.kimiDeviceCodeLabel': 'Code',
+  'settings.harnessSettings.kimiCopyCode': 'Copy code',
   'settings.harnessSettings.kimiCopyCommand': 'Copy command',
   'settings.harnessSettings.kimiDocsLink': 'View Kimi Code CLI docs ↗',
   'settings.harnessSettings.kimiModelDiscoveryNote':
@@ -7995,10 +8027,13 @@ export const en = {
   'settings.runtime.pi': 'Use an existing model or add a new one.',
   'settings.runtime.openclaw': 'Connect to the OpenClaw gateway after installation.',
   'settings.runtime.gemini': 'Sign in with Google or configure an API key.',
+  'settings.runtime.qwen-code':
+    'Reuse Qwen Code configuration and complete sign-in or /auth in a terminal.',
   'settings.runtime.opencode':
     'Connect to OpenCode on the service host using your saved credentials.',
   'settings.runtime.antigravity': 'Sign in with your Google account after installing.',
   'settings.runtime.dsh': 'Use your model settings or add an API key.',
+  'settings.runtime.kimi': 'Install or reuse Kimi Code CLI, then sign in through your browser.',
   'settings.runtimeModels.noSelection': 'No model specified for the current chat.',
   'settings.harnessSettings.currentRuntime': 'Current runtime',
   'settings.harnessSettings.readyRuntimes': 'Ready to use',

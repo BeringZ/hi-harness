@@ -91,7 +91,7 @@ v1.2.0 提供 **请求批准** 和 **完全访问权限** 两种模式。主机�
 
 ## 开发版说明
 
-以下功能适用于从 `main` 分支构建的开发版，v1.2.0 尚未提供。开发版还支持 [Gemini CLI](../reference/runtimes.md#antigravity-and-gemini-cli-credentials)。
+以下功能适用于从 `main` 分支构建的开发版，v1.2.0 尚未提供。开发版还支持 [Gemini CLI](../reference/runtimes.md#antigravity-and-gemini-cli-credentials)、Qwen Code（`qwen`）和 [Kimi Code CLI](../reference/runtimes.md#kimi-code-cli)（`kimi`）。
 
 在**设置 → Runtime**中，当前运行时单独列在顶部，其余运行时按「可直接使用」和「待设置或不可用」分组。打开任意运行时条目可查看连接状态和对应设置。
 
@@ -123,6 +123,12 @@ OpenCode 2.x 先加载最近的历史消息，向前翻页时再读取更早的�
 
 保存或清除密钥后，Antigravity 会继续使用已有旁聊和主机设置。开发版新安装的 CLI 为 1.5.31。聊天权限菜单新增 **自动批准编辑**，允许 Antigravity 自动编辑工作区内的文件。执行命令等其他操作仍按原有规则审批。
 
+### Qwen Code（开发版）
+
+Qwen Code 通过 `qwen --acp` 连接。若主机上没有可用的 CLI，可点击**安装**，Runtime 会在自己的目录中安装私有副本，不修改系统 `PATH`。Qwen Code 沿用 `~/.qwen/settings.json` 中的服务商配置、环境变量及登录状态。如需登录或切换服务商，请在 Runtime 主机终端运行 `qwen` 并完成 `/auth`，然后点击**重新检测**。
+
+该驱动保留 CLI 原生的模型列表和推理档位。权限模式对应会话内的模式：**请求批准**使用 CLI 默认或计划规则，**自动**在可用时映射为自动编辑，**完全访问权限**在二次确认后映射为 CLI 的 YOLO 模式。
+
 ### Claude Code（开发版）
 
 首次设置时，hi harness 会检测服务主机能否用当前配置启动 Claude Code，也会检测自定义启动命令。如果没有可用的 CLI，主机管理员可以在首次设置时或**设置 → Runtime** 中点击**安装**。Runtime 会在自己的目录中安装并检测 Claude Code，不修改系统 `PATH`。
@@ -131,9 +137,9 @@ Claude Code 会沿用服务主机上的登录状态和设置。如需登录，�
 
 ### Kimi Code CLI（开发版）
 
-请按[官方入门指南](https://moonshotai.github.io/kimi-code/en/guides/getting-started.html)在 Runtime 主机上自行安装 Kimi Code CLI。开发版会检测 Runtime 主机 `PATH` 上已有的 `kimi` 可执行文件，或为配置显式指定的 `command`。hi harness 不随包内置，也不提供托管安装。
+Kimi Code CLI 通过 `kimi acp` 连接。开发版会优先检测并复用 Runtime 主机 `PATH`（或 `~/.kimi-code/bin`）上已有的 `kimi` 可执行文件，以及为配置显式指定的 `command`。若主机上尚未安装可用的 CLI，主机管理员可在首次引导或**设置 → Runtime** 中点击**安装**，从官方发布源下载经 SHA-256 校验的独立 Kimi Code CLI 二进制文件到 Runtime 托管目录，不修改系统 `PATH`。
 
-在 Runtime 主机终端执行 `kimi login` 完成登录。请注意：模型列表能够返回并不代表账号具备推理权限——部分账号可以列出模型，但首次发送消息时仍可能因登录失效、订阅或账号访问受限返回 `AUTH_REQUIRED`（`-32000` / `model_authorization_failed`）。请在 Runtime 主机上执行 `kimi login` 并确认账号权限后再重试。
+在单用户本机 Runtime 上，可在首次引导或**设置 → Runtime → Kimi Code CLI** 中选择账号区域（**中国大陆（`kimi.com`）** 或 **国际站（`kimi.ai`）**），直接点击**登录 Kimi** 启动 `kimi login` 打开浏览器授权；页面会同步显示验证链接与 8 位授权码作为兜底，关闭面板会自动中止未完成的登录进程，授权完成后会自动刷新可用状态与模型列表，无需重启 Runtime。若连接远端或无桌面环境的主机，可复制 `kimi login`（国际站账号带 `--region global`）命令在服务主机终端执行，随后点击**重新检测**。请注意：模型列表能够返回并不代表账号具备推理权限——部分账号可以列出模型，但首次发送消息时仍可能因登录失效、订阅或账号访问受限返回 `AUTH_REQUIRED`（`-32000` / `model_authorization_failed`）。
 
 模型选择器会动态展示 CLI 宣告的模型及其各自的思考强度档位（例如 `low`/`high`/`max` 或 `on`/`off`）；切换模型时不会把上一个模型不支持的档位带入新选择。会话默认使用 **请求批准**（`ask`）并按单次决定审批，hi harness 不会默认将 Kimi 切换到 `yolo` 模式。图片与文本附件会按 CLI 宣告的能力进行转发。
 

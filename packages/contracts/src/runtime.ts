@@ -10,6 +10,7 @@ export const runtimeKinds = [
   'antigravity',
   'gemini',
   'dsh',
+  'qwen-code',
   'kimi',
 ] as const;
 export const installableHarnessKinds = [
@@ -21,6 +22,8 @@ export const installableHarnessKinds = [
   'antigravity',
   'gemini',
   'dsh',
+  'qwen-code',
+  'kimi',
 ] as const;
 export type InstallableHarnessKind = (typeof installableHarnessKinds)[number];
 /** Latest in-memory snapshot for one managed install or update on the Runtime host. */
@@ -73,6 +76,10 @@ export type HarnessInstallationStatus = Partial<Record<InstallableHarnessKind, b
   installPlans?: Partial<Record<InstallableHarnessKind, HarnessInstallPlan>>;
   /** Only administrators receive the login command, which can include a private host path. */
   claudeCodeLoginCommand?: string;
+  /** Shell command that launches Qwen Code on the Runtime host for /auth sign-in. */
+  qwenCodeSignInCommand?: string;
+  /** Shell command that runs Kimi Code CLI device-code login on the Runtime host. */
+  kimiLoginCommand?: string;
   /** Usable default on the Runtime host, across supported transports. */
   openCodeVersion?: string;
   /** Version of a local OpenCode CLI with a verified ACP connection. */
@@ -80,8 +87,9 @@ export type HarnessInstallationStatus = Partial<Record<InstallableHarnessKind, b
   /** Only present when OpenCode was found but no CLI compatible with the local driver was found. */
   unsupportedOpenCode?: { version: string; managedVersion: string };
 };
+export type KimiLoginRegion = 'mainland-cn' | 'global';
 export interface NativeCliSetupStatus {
-  kind: 'dsh' | 'gemini' | 'antigravity';
+  kind: 'kimi' | 'dsh' | 'gemini' | 'antigravity';
   installed: boolean;
   /** Whether provider/credentials are configured in the Runtime environment. */
   providerConfigured?: boolean;
@@ -100,6 +108,12 @@ export interface NativeCliSetupStatus {
   savedCredentialUnreadable?: boolean;
   /** Safe setup or sign-in command hint for the Runtime host. */
   commandHint?: string;
+  /** Active device-code verification URL parsed from local CLI stderr while sign-in is pending. */
+  verificationUrl?: string;
+  /** Active device-code user verification code parsed from local CLI stderr while sign-in is pending. */
+  userCode?: string;
+  /** Active or detected Kimi login region (mainland-cn for kimi.com, global for kimi.ai). */
+  region?: KimiLoginRegion;
   canManage: boolean;
   localRuntime: boolean;
 }

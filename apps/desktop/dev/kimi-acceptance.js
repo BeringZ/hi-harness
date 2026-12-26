@@ -3,6 +3,7 @@ import { client } from '../src/renderer/host/chat-client.js';
 const kind = 'kimi';
 const profileId = 'kimi';
 const DOCS_URL = 'https://moonshotai.github.io/kimi-code/en/guides/getting-started.html';
+const ICON_URL = './source-kimi.svg';
 const alpha = {
   id: 'alpha',
   name: 'Alpha Model',
@@ -21,7 +22,14 @@ const beta = {
 let chat;
 let selection;
 let emitSnapshot;
-let missingResolved = false;
+let kimiInstalled = false;
+let kimiSignedIn = false;
+let kimiLoginPending = false;
+let kimiLoginRegion = 'mainland-cn';
+let installCalls = 0;
+let startLoginCalls = 0;
+let lastStartRegion;
+let cancelLoginCalls = 0;
 
 export function isKimiAcceptance(screen, mode) {
   return (
@@ -33,25 +41,54 @@ export function isKimiAcceptance(screen, mode) {
 }
 
 export function configureKimi(screen, mode) {
-  const unavailableReason =
-    mode === 'kimi-missing'
+  kimiInstalled = mode !== 'kimi-missing';
+  kimiSignedIn = screen === 'kimi-chat' || mode === 'kimi-only';
+  kimiLoginPending = false;
+  kimiLoginRegion = 'mainland-cn';
+  installCalls = 0;
+  startLoginCalls = 0;
+  lastStartRegion = undefined;
+  cancelLoginCalls = 0;
+
+  const kimiProfile = () => {
+    const ready = kimiInstalled && kimiSignedIn;
+    const unavailableReason = !kimiInstalled
       ? 'No usable Kimi Code CLI installation was found'
-      : mode === 'kimi-auth'
+      : !kimiSignedIn
         ? 'Kimi Code CLI authentication required (model_authorization_failed). Run `kimi login` on the Runtime host and verify your subscription or account access.'
         : undefined;
+    return {
+      kind,
+      profileId,
+      hostId: 'local',
+      availability: ready ? 'ready' : 'unavailable',
+      ...(unavailableReason ? { unavailableReason } : {}),
+    };
+  };
 
-  const kimiProfile = () => ({
-    kind,
-    profileId,
-    hostId: 'local',
-    availability:
-      screen === 'kimi-chat' || mode === 'kimi-only' || (mode === 'kimi-missing' && missingResolved)
-        ? 'ready'
-        : 'unavailable',
-    ...(unavailableReason && !(mode === 'kimi-missing' && missingResolved)
-      ? { unavailableReason }
-      : {}),
-  });
+  const setupStatus = () => {
+    const code = kimiLoginRegion === 'global' ? 'GLOB-1234' : 'ABCD-EFGH';
+    const host = kimiLoginRegion === 'global' ? 'auth.kimi.ai' : 'auth.kimi.com';
+    return {
+      kind,
+      installed: kimiInstalled,
+      providerConfigured: kimiSignedIn,
+      actionPending: kimiLoginPending,
+      modelReady: kimiInstalled && kimiSignedIn,
+      host: 'local-mac',
+      user: 'tester',
+      region: kimiLoginRegion,
+      commandHint: kimiLoginRegion === 'global' ? 'kimi login --region global' : 'kimi login',
+      ...(kimiLoginPending
+        ? {
+            verificationUrl: `https://${host}/activate?user_code=${code}`,
+            userCode: code,
+          }
+        : {}),
+      canManage: true,
+      localRuntime: true,
+    };
+  };
 
   if (screen === 'kimi-chat') {
     chat = {
@@ -80,7 +117,10 @@ export function configureKimi(screen, mode) {
         'claude-code': false,
         antigravity: false,
         gemini: false,
+        'qwen-code': false,
         dsh: false,
+        kimi: true,
+        kimiLoginCommand: 'kimi login',
       }),
       watch: (_id, options) => {
         emitSnapshot = options?.onSnapshot;
@@ -101,10 +141,10 @@ export function configureKimi(screen, mode) {
   Object.assign(client, {
     profiles: async (requestedKind, view) => {
       if (requestedKind === kind) return [kimiProfile()];
-      if (view === 'selection') return mode === 'kimi-only' ? [kimiProfile()] : [];
+      if (view === 'selection') return kimiInstalled && kimiSignedIn ? [kimiProfile()] : [];
       return [];
     },
-    models: async (id) => (id === profileId && mode === 'kimi-only' ? [alpha, beta] : []),
+    models: async (id) => (id === profileId && kimiInstalled && kimiSignedIn ? [alpha, beta] : []),
     harnessInstallProgress: async () =>
       mode === 'kimi-only'
         ? [
@@ -130,13 +170,45 @@ export function configureKimi(screen, mode) {
       'claude-code': false,
       antigravity: false,
       gemini: false,
+      'qwen-code': false,
       dsh: false,
+      kimi: kimiInstalled,
+      ...(kimiInstalled ? { kimiLoginCommand: 'kimi login' } : {}),
+      installPlans: {
+        kimi: { version: '2.11.0', estimatedBytes: 61_957_754 },
+      },
     }),
-    harnessInstallation: async () => {
-      throw Error('Kimi must not call managed harnessInstallation');
+    harnessInstallation: async (requestedKind) => ({
+      canManage: true,
+      ...(requestedKind === kind
+        ? {
+            kimi: kimiInstalled,
+            ...(kimiInstalled ? { kimiLoginCommand: 'kimi login' } : {}),
+          }
+        : {}),
+    }),
+    installHarness: async (requestedKind) => {
+      if (requestedKind !== kind) throw Error('Unexpected install kind: ' + requestedKind);
+      installCalls += 1;
+      kimiInstalled = true;
+      kimiSignedIn = screen !== 'onboarding';
+      return { version: '2.11.0' };
     },
-    installHarness: async () => {
-      throw Error('Kimi has no managed installer');
+    harnessSetupStatus: async (requestedKind) => {
+      if (requestedKind !== kind) throw Error('Unexpected setup kind: ' + requestedKind);
+      return setupStatus();
+    },
+    startKimiLogin: async (options) => {
+      startLoginCalls += 1;
+      lastStartRegion = options?.region ?? 'mainland-cn';
+      kimiLoginRegion = lastStartRegion;
+      kimiLoginPending = true;
+      return { status: 'started', setup: setupStatus() };
+    },
+    cancelKimiLogin: async () => {
+      cancelLoginCalls += 1;
+      kimiLoginPending = false;
+      return { status: 'cancelled', setup: setupStatus() };
     },
   });
   return null;
@@ -146,31 +218,75 @@ export async function verifyKimi(screen, mode, waitFor, changeLanguage, releaseS
   const text = () => document.body.innerText;
   const findByText = (selector, label) =>
     [...document.querySelectorAll(selector)].find((el) => el.textContent.includes(label));
-  const assertNoInstallAction = (container = document) => {
-    const buttons = [...container.querySelectorAll('button')];
-    const installButton = buttons.find((button) =>
-      /^(安装|Install|Install CLI|安装 CLI)$/i.test(button.textContent.trim()),
-    );
-    if (installButton)
-      throw Error('Unexpected managed install button for Kimi: ' + installButton.textContent);
+  const assertDedicatedKimiIcon = (container) => {
+    const img = container?.querySelector(`img[src="${ICON_URL}"]`);
+    if (!img) throw Error('Expected dedicated Kimi icon in container');
   };
-  const closeToast = () =>
-    document.querySelector(
-      'button[data-slot="toast-close-button"], button[data-slot="toast-close"], button[aria-label="Close toast"]',
+
+  if (screen === 'onboarding' && mode === 'kimi-missing') {
+    const row = () => document.querySelector('.gd-item[data-id="kimi"]');
+    const status = () => row()?.querySelector('.gd-model')?.textContent;
+    await waitFor(() => row()?.dataset.state === 'missing' && status() === '62 MB');
+    assertDedicatedKimiIcon(row());
+    if (row().querySelector('input[type="radio"]:enabled')) {
+      throw Error('Missing Kimi must not be selectable');
+    }
+    const zhInstall = await waitFor(() => row()?.querySelector('.gd-action'));
+    if (zhInstall.textContent !== '安装') throw Error('Expected Chinese Install button');
+    await changeLanguage('en');
+    const enInstall = await waitFor(() => row()?.querySelector('.gd-action'));
+    if (enInstall.textContent !== 'Install') throw Error('Expected English Install button');
+    enInstall.click();
+    await waitFor(
+      () =>
+        installCalls === 1 &&
+        row()?.dataset.open === 'true' &&
+        status() === 'Needs sign-in' &&
+        row()?.textContent.includes('kimi login'),
     );
+    const signInButton = await waitFor(() =>
+      findByText('.gd-item[data-id="kimi"] button', 'Sign in to Kimi'),
+    );
+    signInButton.click();
+    await waitFor(
+      () =>
+        startLoginCalls === 1 && row()?.textContent.includes('Continue sign-in in your browser'),
+    );
+    kimiLoginPending = false;
+    kimiSignedIn = true;
+    window.dispatchEvent(new Event('focus'));
+    await waitFor(() => row()?.querySelector('input[type="radio"]:enabled'));
+    return;
+  }
 
   if (screen === 'onboarding' && mode === 'kimi-auth') {
     const row = () => document.querySelector('.gd-item[data-id="kimi"]');
     const status = () => row()?.querySelector('.gd-model')?.textContent;
     await waitFor(() => status() === '需登录');
-    assertNoInstallAction(row());
+    assertDedicatedKimiIcon(row());
     if (row().querySelector('input[type="radio"]:enabled'))
       throw Error('Signed-out Kimi is selectable');
     (await waitFor(() => row()?.querySelector('.gd-action'))).click();
-    await waitFor(() => row()?.textContent.includes('kimi login'));
+    const loginButton = await waitFor(() =>
+      findByText('.gd-item[data-id="kimi"] button', '登录 Kimi'),
+    );
+    if (!row()?.textContent.includes('kimi login'))
+      throw Error('Missing fallback kimi login command');
     await changeLanguage('en');
     await waitFor(() => status() === 'Needs sign-in');
-    assertNoInstallAction(row());
+    const enLoginButton = await waitFor(() =>
+      findByText('.gd-item[data-id="kimi"] button', 'Sign in to Kimi'),
+    );
+    enLoginButton.click();
+    await waitFor(
+      () =>
+        startLoginCalls === 1 && row()?.textContent.includes('Continue sign-in in your browser'),
+    );
+    // Complete browser OAuth and verify immediate refresh without restart.
+    kimiLoginPending = false;
+    kimiSignedIn = true;
+    window.dispatchEvent(new Event('focus'));
+    await waitFor(() => row()?.querySelector('input[type="radio"]:enabled'));
     return;
   }
 
@@ -182,11 +298,11 @@ export async function verifyKimi(screen, mode, waitFor, changeLanguage, releaseS
       throw Error('Expected Kimi to be the only selectable runtime in onboarding');
     }
     const kimiRow = radio.closest('.gd-item') ?? radio;
+    assertDedicatedKimiIcon(kimiRow);
     await waitFor(() =>
       document.querySelector('.gd-item[data-id="dsh"] [role=progressbar][aria-valuenow="50"]'),
     );
     if (kimiRow.querySelector('[role=progressbar]')) throw Error('DSH transfer leaked to Kimi');
-    assertNoInstallAction(kimiRow);
     radio.click();
     await waitFor(() => findKimiRadio()?.checked);
     await changeLanguage('en');
@@ -194,7 +310,7 @@ export async function verifyKimi(screen, mode, waitFor, changeLanguage, releaseS
     if (!enRadio.checked) {
       throw Error('Kimi selection was not preserved across language change');
     }
-    assertNoInstallAction(enRadio.closest('.gd-item') ?? enRadio);
+    assertDedicatedKimiIcon(enRadio.closest('.gd-item') ?? enRadio);
     return;
   }
 
@@ -202,7 +318,7 @@ export async function verifyKimi(screen, mode, waitFor, changeLanguage, releaseS
   const findKimiRow = () => findKimiEntry()?.querySelector('.settings-list-row');
   const inspector = () => document.querySelector('.runtime-inspector[data-kind="kimi"]');
   if (screen === 'runtime') {
-    assertNoInstallAction(await waitFor(findKimiEntry));
+    assertDedicatedKimiIcon(await waitFor(findKimiEntry));
   }
 
   if (screen === 'runtime' && mode === 'kimi-only') {
@@ -228,7 +344,8 @@ export async function verifyKimi(screen, mode, waitFor, changeLanguage, releaseS
       inspector()?.querySelector('.rt-identity .ready')?.textContent.includes('Available'),
     );
     const drawer = await waitFor(inspector);
-    assertNoInstallAction(drawer);
+    assertDedicatedKimiIcon(drawer);
+    if (!drawer.textContent.includes('Sign in again')) throw Error('Missing Sign in again button');
     if (!drawer.textContent.includes('kimi login')) throw Error('Missing kimi login command');
     if (!drawer.querySelector(`a[href="${DOCS_URL}"]`)) {
       throw Error('Missing Kimi getting-started documentation link');
@@ -240,34 +357,40 @@ export async function verifyKimi(screen, mode, waitFor, changeLanguage, releaseS
   }
 
   if (screen === 'runtime' && mode === 'kimi-missing') {
-    assertNoInstallAction(findKimiEntry());
+    await waitFor(
+      () =>
+        findKimiEntry()?.textContent.includes('62.0 MB') &&
+        findKimiEntry()?.textContent.includes('安装'),
+    );
     (await waitFor(findKimiRow)).click();
-    await waitFor(() => text().includes('未检测到可用的 Kimi Code CLI'));
     const drawer = await waitFor(inspector);
-    assertNoInstallAction(drawer);
-    if (!drawer.querySelector(`a[href="${DOCS_URL}"]`)) {
-      throw Error('Missing Kimi getting-started documentation link');
-    }
-    await waitFor(() => text().includes('单独安装'));
+    assertDedicatedKimiIcon(drawer);
+    await waitFor(
+      () => drawer.textContent.includes('未安装') && drawer.textContent.includes('2.11.0'),
+    );
     await changeLanguage('en');
     await waitFor(
       () =>
-        text().includes('No usable Kimi Code CLI was found') &&
-        text().includes('installed separately'),
+        inspector()?.textContent.includes('Install or reuse Kimi Code CLI') &&
+        inspector()?.textContent.includes('62.0'),
     );
-    const dismiss = await waitFor(closeToast);
-    dismiss.click();
-    missingResolved = true;
-    (await waitFor(() => document.querySelector('.rt-refresh:not(:disabled)'))).click();
-    await waitFor(() => inspector()?.textContent.includes('Available'));
+    const installButton = await waitFor(() =>
+      inspector()?.querySelector('.rt-install .channel-connect:not(:disabled)'),
+    );
+    installButton.click();
+    await waitFor(
+      () =>
+        installCalls === 1 &&
+        inspector()?.querySelector('.rt-identity .ready')?.textContent.includes('Available'),
+    );
     return;
   }
 
   if (screen === 'runtime' && mode === 'kimi-auth') {
     (await waitFor(findKimiRow)).click();
-    await waitFor(() => text().includes('需要授权或检查账号权限'));
+    await waitFor(() => text().includes('需要登录或确认账号权限'));
     const drawer = await waitFor(inspector);
-    assertNoInstallAction(drawer);
+    assertDedicatedKimiIcon(drawer);
     if (drawer.querySelector('input[type="password"]')) {
       throw Error('Kimi must not request API keys');
     }
@@ -275,11 +398,70 @@ export async function verifyKimi(screen, mode, waitFor, changeLanguage, releaseS
     if (!drawer.textContent.includes('成功列出模型不代表当前账号一定可以发起对话')) {
       throw Error('Missing Chinese model discovery caveat');
     }
+    // Switch to global region (kimi.ai), verify command & device-code fallback URL + code, then cancel.
+    const zhGlobal = await waitFor(() =>
+      findByText('.runtime-inspector[data-kind="kimi"] button', '国际站（kimi.ai）'),
+    );
+    zhGlobal.click();
+    await waitFor(() => inspector()?.textContent.includes('kimi login --region global'));
+
+    const zhSignIn = await waitFor(() =>
+      findByText('.runtime-inspector[data-kind="kimi"] button', '登录 Kimi'),
+    );
+    zhSignIn.click();
+    await waitFor(
+      () =>
+        startLoginCalls === 1 &&
+        lastStartRegion === 'global' &&
+        inspector()?.textContent.includes('请在浏览器中完成登录') &&
+        inspector()?.textContent.includes('GLOB-1234') &&
+        inspector()?.querySelector('a[href="https://auth.kimi.ai/activate?user_code=GLOB-1234"]'),
+    );
+    const cancelBtn = await waitFor(() =>
+      findByText('.runtime-inspector[data-kind="kimi"] button', '取消'),
+    );
+    cancelBtn.click();
+    await waitFor(() => cancelLoginCalls === 1);
+
+    // Closing the drawer while login is pending automatically cancels the background login process.
+    const zhSignInAgain = await waitFor(() =>
+      findByText('.runtime-inspector[data-kind="kimi"] button:not(:disabled)', '登录 Kimi'),
+    );
+    zhSignInAgain.click();
+    await waitFor(() => startLoginCalls === 2 && inspector()?.textContent.includes('GLOB-1234'));
+    (await waitFor(() => document.querySelector('.rt-return'))).click();
+    await waitFor(() => !inspector() && cancelLoginCalls === 2);
+
+    // Reopen drawer, switch language to English, sign in on mainland-cn, and verify immediate refresh.
+    (await waitFor(findKimiRow)).click();
+    await waitFor(inspector);
     await changeLanguage('en');
     await waitFor(
       () =>
         text().includes('Kimi Code CLI requires sign-in or account access') &&
         text().includes('Copy command'),
+    );
+    const enCn = await waitFor(() =>
+      findByText('.runtime-inspector[data-kind="kimi"] button', 'Mainland China (kimi.com)'),
+    );
+    enCn.click();
+    const enSignIn = await waitFor(() =>
+      findByText('.runtime-inspector[data-kind="kimi"] button', 'Sign in to Kimi'),
+    );
+    enSignIn.click();
+    await waitFor(
+      () =>
+        startLoginCalls === 3 &&
+        lastStartRegion === 'mainland-cn' &&
+        inspector()?.textContent.includes('Continue sign-in in your browser') &&
+        inspector()?.textContent.includes('ABCD-EFGH') &&
+        inspector()?.querySelector('a[href="https://auth.kimi.com/activate?user_code=ABCD-EFGH"]'),
+    );
+    kimiLoginPending = false;
+    kimiSignedIn = true;
+    window.dispatchEvent(new Event('focus'));
+    await waitFor(() =>
+      inspector()?.querySelector('.rt-identity .ready')?.textContent.includes('Available'),
     );
     return;
   }

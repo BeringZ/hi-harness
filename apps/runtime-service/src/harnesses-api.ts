@@ -46,6 +46,7 @@ export interface RuntimeProfileConfiguration
     | (BuiltDriver<'pi'> & { historyDirectory?: string })
     | BuiltDriver<'antigravity'>
     | BuiltDriver<'gemini'>
+    | BuiltDriver<'qwen-code'>
     | BuiltDriver<'claude-code'>
     | BuiltDriver<'kimi'>
     | (BuiltDriver<'codex'> & {
