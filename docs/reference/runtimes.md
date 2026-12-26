@@ -1,12 +1,12 @@
 # Runtime support
 
-hi harness 1.2.0 supports seven Harnesses. Development builds from `main` also add Gemini CLI, Qwen Code (`qwen`), and Kimi Code CLI (`kimi`). Once configured, any of them can power Main Chat.
+hi harness v1.3.0 includes eight harness drivers. OpenCode 1.x and 2.x share one driver. Development builds from `main` also add Qwen Code (`qwen`) and Kimi Code CLI (`kimi`). Choose any configured harness for Main Chat once you’ve set it up.
 
-![Codex, Claude Code, OpenCode, OpenClaw, Pi, Antigravity, and DeepSeek Harness.](../assets/readme/hero-en.webp)
+![hi bot and the harnesses you can use for Main Chat.](../assets/readme/hero-en.webp)
 
 ## Desktop choices
 
-Open **Settings → Runtime**, choose an available runtime and click **Set as runtime**. For first-time setup, [check the installation, sign-in and model](../guides/runtime-model.md#pick-a-starting-point).
+Open **Settings → Runtime** and choose a harness from **Main Chat runtime**. You can also open its details and click **Set as main**. For installation, sign-in, and model selection, see [Choose a runtime and model](../guides/runtime-model.md#pick-a-starting-point).
 
 ## Available actions
 
@@ -14,25 +14,24 @@ Driver selection makes a runtime available for configuration. Its live capabilit
 
 ## Bundled drivers
 
-| Driver           | What you provide                                                               | Reference module                      |
-| ---------------- | ------------------------------------------------------------------------------ | ------------------------------------- |
-| Codex            | An existing Codex installation signed in to the intended account.              | `packages/harness-driver-codex`       |
-| Claude Code      | The `claude` CLI with an active sign-in or API credentials.                    | `packages/harness-driver-claude-code` |
-| OpenCode         | A compatible OpenCode 1.x CLI or a configured HTTP endpoint.                   | `packages/harness-driver-opencode`    |
-| OpenClaw         | A reachable Gateway and the agent/profile binding required by the integration. | `packages/harness-driver-openclaw`    |
-| Pi               | A compatible Pi CLI on the service host and a reachable model.                 | `packages/harness-driver-pi`          |
-| Antigravity      | The Antigravity CLI (`agy`) and an authenticated CLI session.                  | `packages/harness-driver-antigravity` |
-| DeepSeek Harness | The `dsh` CLI with a model provider and credentials configured.                | `packages/harness-driver-dsh`         |
-| Qwen Code        | The `qwen` CLI with an existing provider configuration or sign-in.             | `packages/harness-driver-qwen-code`   |
-| Kimi Code CLI    | An existing or Runtime-managed `kimi` CLI with an authenticated Kimi account.  | `packages/harness-driver-kimi`        |
+| Driver                 | What you provide                                                                                               | Reference module                      |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| Codex                  | A signed-in Codex CLI on the Runtime host. You can use an existing installation or install it from hi harness. | `packages/harness-driver-codex`       |
+| Claude Code            | An active sign-in or API credentials. The host administrator can install the CLI from hi harness.              | `packages/harness-driver-claude-code` |
+| OpenCode               | Local OpenCode 2.x over ACP, or OpenCode 1.x over HTTP.                                                        | `packages/harness-driver-opencode`    |
+| OpenClaw               | A reachable Gateway and the agent/profile binding required by the integration.                                 | `packages/harness-driver-openclaw`    |
+| Pi                     | A compatible Pi CLI on the service host and a reachable model.                                                 | `packages/harness-driver-pi`          |
+| Google Antigravity CLI | `agy` with an existing CLI sign-in or a Gemini API key.                                                        | `packages/harness-driver-antigravity` |
+| DeepSeek Harness       | The `dsh` CLI with a model provider and credentials configured.                                                | `packages/harness-driver-dsh`         |
+| Gemini CLI             | `gemini` with an existing CLI sign-in or a Gemini API key.                                                     | `packages/harness-driver-gemini`      |
+| Qwen Code              | The `qwen` CLI with an existing provider configuration or sign-in.                                             | `packages/harness-driver-qwen-code`   |
+| Kimi Code CLI          | An existing or Runtime-managed `kimi` CLI with an authenticated Kimi account.                                  | `packages/harness-driver-kimi`        |
 
-See the [v1.2.0 driver list](https://github.com/hi-harness/hi-harness/blob/v1.2.0/distributions/public/harness.build.json). For a custom build, check `distributions/public/harness.build.json` in your checkout.
+See the [v1.3.0 driver list](https://github.com/hi-harness/hi-harness/blob/v1.3.0/distributions/public/harness.build.json). For a custom build, check `distributions/public/harness.build.json` in your checkout.
 
 ## Antigravity and Gemini CLI credentials
 
-**Development builds** from `main` add the Gemini CLI driver (`packages/harness-driver-gemini`) and support separate saved keys for Antigravity and Gemini CLI. They also add Qwen Code (`packages/harness-driver-qwen-code`) over ACP. In v1.2.0, Antigravity uses the existing CLI sign-in.
-
-Qwen Code reuses the provider configuration in `~/.qwen/settings.json`, environment variables, or its interactive `/auth` setup.
+Antigravity and Gemini CLI can each use their own CLI sign-in or a Gemini API key.
 
 In **Settings → Runtime**, an administrator can save a separate Gemini API key for each CLI. The Runtime checks the new key against the Gemini model catalog before replacing the previous key. If the check fails, the previous key stays in use. To verify a model response, send a message using that runtime.
 
@@ -42,7 +41,7 @@ Saving, replacing, or clearing a key refreshes new connections for that CLI, inc
 
 ## Kimi Code CLI
 
-**Development builds** from `main` add the Kimi Code CLI driver (`packages/harness-driver-kimi`) over ACP v1 stdio JSON-RPC (`kimi acp`). It is not part of v1.2.0.
+**Development builds** from `main` add the Kimi Code CLI driver (`packages/harness-driver-kimi`) over ACP v1 stdio JSON-RPC (`kimi acp`). It is not part of v1.3.0.
 
 - **Managed installation and `PATH` reuse**: By default, the Runtime Service checks for an existing `kimi` installation on the service host’s `PATH` first, then managed installations and standard user directories (including `~/.kimi-code/bin`). If no usable CLI is found, an administrator can select **Install** in onboarding or **Settings → Runtime** to download the official standalone `kimi` binary from `code.kimi.com` with SHA-256 checksum verification, progress reporting, and cancellation without modifying the host `PATH`. If no CLI is installed yet, model list requests return HTTP 503 with `harness_cli_missing`. An explicit profile `command` bypasses discovery (`unavailable` if missing). Discovery verifies the ACP `initialize` handshake (`agentInfo.name === "Kimi Code CLI"`, protocol version `1`) without sending a prompt.
 - **In-app browser sign-in and terminal fallback**: On a local, single-owner Runtime host, **Sign in to Kimi** launches `kimi login --region mainland-cn|global` to open the browser, displays the parsed verification link and device code as a fallback without double-opening the browser, terminates the login process on cancel or dialog close, and invalidates cached Kimi status and models without restarting the Runtime Service. On remote or headless hosts, run the copyable `kimi login` command on the service host and select **Check again** (changes to local Kimi credentials and configuration refresh cached connections automatically). Model discovery alone does not confirm prompt entitlement; `AUTH_REQUIRED` (`-32000`) during `session/prompt` maps to `model_authorization_failed`. Never share credential files or paste API keys into hi harness for Kimi.
