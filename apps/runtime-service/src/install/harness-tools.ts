@@ -93,6 +93,7 @@ async function kimiConfigFilePaths(
   ]);
   return [
     join(kimiCodeDir, 'config.toml'),
+    join(kimiCodeDir, 'config.json'),
     join(kimiCodeDir, 'region'),
     ...currentCreds
       .filter((name) => name.endsWith('.json'))

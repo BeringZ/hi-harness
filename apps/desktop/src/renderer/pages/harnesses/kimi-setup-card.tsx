@@ -8,6 +8,14 @@ import { CliCode } from '../../ui/cli-code.js';
 import { FeedbackToast } from '../../ui/result-toast.js';
 import { KIMI_DOCS_URL, KIMI_LOGIN_COMMAND, type KimiUnavailableKind } from './kimi-status.js';
 
+// Cancellation targets the single Runtime login. A late response from a closed
+// card must not cancel a newer sign-in from a reopened card.
+let latestStart = 0;
+
+function cancelBackgroundLogin() {
+  void client.cancelKimiLogin().catch(() => {});
+}
+
 function formatKimiCommandForRegion(baseCommand: string, region: KimiLoginRegion): string {
   const withoutRegion = baseCommand.replace(/\s+--region\s+(?:mainland-cn|global)\b/g, '').trim();
   return region === 'global' ? `${withoutRegion} --region global` : withoutRegion;
@@ -46,11 +54,10 @@ export function KimiSetupCard({
   const copyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const eventSeq = useRef(0);
   const generation = useRef(0);
-  const pendingRef = useRef(false);
+  const loginRef = useRef<number | undefined>(undefined);
   const regionTouchedRef = useRef(false);
   const refresh = useRef(onRefreshed);
   refresh.current = onRefreshed;
-  pendingRef.current = pending;
   regionTouchedRef.current = regionTouched;
 
   // Cancel any active kimi login process if the user closes this drawer or dialog.
@@ -58,9 +65,7 @@ export function KimiSetupCard({
     () => () => {
       generation.current++;
       if (copyTimer.current) clearTimeout(copyTimer.current);
-      if (pendingRef.current && typeof client.cancelKimiLogin === 'function') {
-        void client.cancelKimiLogin().catch(() => {});
-      }
+      if (loginRef.current === latestStart) cancelBackgroundLogin();
     },
     [],
   );
@@ -78,7 +83,10 @@ export function KimiSetupCard({
         if (!active || id !== generation.current) return;
         setSetup(result);
         if (result.region && !regionTouchedRef.current) setRegion(result.region);
-        if (result.actionPending) setPending(true);
+        if (result.actionPending) {
+          loginRef.current = latestStart;
+          setPending(true);
+        }
       })
       .catch(() => {
         if (active && id === generation.current) setSetup(null);
@@ -90,6 +98,7 @@ export function KimiSetupCard({
 
   useEffect(() => {
     if (!pending || busy || typeof client.harnessSetupStatus !== 'function') return;
+    const id = generation.current;
     let disposed = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let failures = 0;
@@ -100,13 +109,14 @@ export function KimiSetupCard({
       checkingNow = true;
       try {
         const result = await client.harnessSetupStatus('kimi');
-        if (disposed) return;
+        if (disposed || id !== generation.current) return;
         failures = 0;
         setSetup(result);
         if (result.actionPending) {
           timer = setTimeout(() => void poll(), 1200);
           return;
         }
+        loginRef.current = undefined;
         setPending(false);
         if (result.modelReady) {
           setLoginError(undefined);
@@ -115,11 +125,13 @@ export function KimiSetupCard({
           setLoginError({ id: ++eventSeq.current });
         }
       } catch {
-        if (disposed) return;
+        if (disposed || id !== generation.current) return;
         if (++failures < 3) {
           timer = setTimeout(() => void poll(), 1200 * failures);
           return;
         }
+        if (loginRef.current === latestStart) cancelBackgroundLogin();
+        loginRef.current = undefined;
         setPending(false);
         setLoginError({ id: ++eventSeq.current });
       } finally {
@@ -161,28 +173,29 @@ export function KimiSetupCard({
   async function toggleSignIn() {
     if (busy) return;
     const id = ++generation.current;
+    const attempt = pending ? undefined : ++latestStart;
+    loginRef.current = attempt;
     setBusy(true);
     setLoginError(undefined);
     try {
       const result = pending
         ? await client.cancelKimiLogin()
         : await client.startKimiLogin({ region });
-      if (id !== generation.current) return;
-      setSetup(result.setup);
-      if (result.status === 'completed') {
-        setPending(false);
-        refresh.current?.();
-      } else if (result.status === 'cancelled') {
-        setPending(false);
-      } else if (result.status === 'started') {
-        setPending(true);
-      } else {
-        setPending(false);
-        setLoginError({ id: ++eventSeq.current });
+      if (id !== generation.current) {
+        // The first cancel may have reached the service before start.
+        if (attempt === latestStart && result.status === 'started') cancelBackgroundLogin();
+        return;
       }
+      const running = result.status === 'started';
+      if (!running) loginRef.current = undefined;
+      setSetup(result.setup);
+      setPending(running);
+      if (result.status === 'completed') refresh.current?.();
+      if (result.status === 'failed') setLoginError({ id: ++eventSeq.current });
     } catch {
       if (id === generation.current) {
-        setPending(false);
+        if (attempt === latestStart) cancelBackgroundLogin();
+        loginRef.current = pending ? latestStart : undefined;
         setLoginError({ id: ++eventSeq.current });
       }
     } finally {

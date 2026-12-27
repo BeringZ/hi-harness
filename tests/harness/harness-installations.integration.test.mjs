@@ -1230,7 +1230,9 @@ test('Kimi managed installation reuses PATH before managed entry and tracks loca
   });
   const expectedManaged = { command: managedBinary, args: [], version: '2.11.0' };
   assert.deepEqual(await manager.discover('kimi', true), expectedManaged);
-  assert.deepEqual(await manager.install('kimi'), expectedManaged);
+  const installing = manager.install('kimi');
+  assert.equal(manager.install('kimi'), installing);
+  assert.deepEqual(await installing, expectedManaged);
 
   const { stdout } = await promisify(execFile)(
     process.execPath,
@@ -1270,6 +1272,8 @@ test('Kimi managed installation reuses PATH before managed entry and tracks loca
   await writeFile(credFile, JSON.stringify({ access_token: 'tok-2-longer' }));
   const idAfterUpdate = await acpEntryIdentity(expectedManaged, { kind: 'kimi', env });
   assert.notEqual(idAfterUpdate, idAfterFirst);
+  await writeFile(join(kimiHome, 'config.json'), '{"provider":"test"}');
+  assert.notEqual(await acpEntryIdentity(expectedManaged, { kind: 'kimi', env }), idAfterUpdate);
 });
 
 test('Kimi setup manager runs browser sign-in with cancellation, invalidation, and credential probing', async (t) => {
@@ -1312,6 +1316,11 @@ const credFile = ${JSON.stringify(credFile)};
 const waitFlag = ${JSON.stringify(waitFlag)};
 const regionLog = ${JSON.stringify(regionLog)};
 if (process.argv[2] === 'login') {
+  if (existsSync(waitFlag + '.fail')) process.exit(1);
+  if (existsSync(waitFlag + '.pause')) {
+    writeFileSync(waitFlag + '.pid', String(process.pid));
+    await new Promise((resolve) => setTimeout(resolve, 30000));
+  }
   const idx = process.argv.indexOf('--region');
   const region = idx >= 0 ? process.argv[idx + 1] : 'mainland-cn';
   appendFileSync(regionLog, region + '\\n');
@@ -1319,7 +1328,11 @@ if (process.argv[2] === 'login') {
   const host = region === 'global' ? 'auth.kimi.ai' : 'auth.kimi.com';
   process.stderr.write(
     \`\\nOpening browser for Kimi device login: https://\${host}/activate?user_code=\${code}\\n\` +
-    \`If the browser did not open, paste the URL above and enter code: \${code}\\n\` +
+    \`If the browser did not open, paste the URL above and enter code: \${code.slice(0,4)}\`,
+  );
+  await new Promise((resolve) => setTimeout(resolve, 25));
+  process.stderr.write(
+    \`\${code.slice(4)}\\n\` +
     \`Code expires in 1800s.\\nWaiting for authorization to complete…\\n\`,
   );
   while (existsSync(waitFlag)) {
@@ -1367,6 +1380,38 @@ await import(${JSON.stringify(pathToFileURL(mockKimi).href)});
   assert.equal(initial.actionPending, false);
   assert.equal(initial.region, 'mainland-cn');
 
+  // Cancel synchronously, before the default region has even been read.
+  const starting = setup.start();
+  await setup.cancel();
+  assert.equal((await starting).status, 'cancelled');
+  await assert.rejects(readFile(regionLog), { code: 'ENOENT' });
+  assert.equal((await setup.start(false)).status, 'failed');
+
+  // A child can already exist while the start request is still awaiting device details.
+  await writeFile(waitFlag + '.pause', '');
+  const awaitingCode = setup.start(true, 'global');
+  await t.waitFor(
+    async () => {
+      await stat(waitFlag + '.pid');
+    },
+    { timeout: 5000 },
+  );
+  const pid = Number(await readFile(waitFlag + '.pid', 'utf8'));
+  await rm(waitFlag + '.pause');
+  const stopping = setup.cancel();
+  const restarting = setup.start(true, 'global');
+  await stopping;
+  assert.equal((await awaitingCode).status, 'cancelled');
+  assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
+  assert.equal((await restarting).setup.userCode, 'GLOB-1234');
+  await setup.cancel();
+
+  await writeFile(waitFlag + '.fail', '');
+  const failed = await setup.start(true, 'global');
+  assert.equal(failed.status, 'failed');
+  assert.equal(failed.setup.actionPending, false);
+  await rm(waitFlag + '.fail');
+
   // Start global browser login while waitFlag holds the process open: parses URL/code, then cancels.
   const started = await setup.start(true, 'global');
   assert.equal(started.status, 'started');
@@ -1376,12 +1421,24 @@ await import(${JSON.stringify(pathToFileURL(mockKimi).href)});
   assert.equal(started.setup.userCode, 'GLOB-1234');
   assert.match(started.setup.commandHint ?? '', /--region global/);
 
+  const repeated = await setup.start(true, 'global');
+  assert.equal(repeated.setup.userCode, 'GLOB-1234');
+  assert.equal((await setup.cancel(false)).status, 'failed');
+  const restricted = await setup.status(false);
+  assert.equal(restricted.actionPending, true);
+  assert.equal(restricted.verificationUrl, undefined);
+  assert.equal(restricted.userCode, undefined);
   const cancelled = await setup.cancel(true);
   assert.equal(cancelled.status, 'cancelled');
   assert.equal(cancelled.setup.actionPending, false);
   assert.equal(cancelled.setup.verificationUrl, undefined);
   assert.equal(cancelled.setup.userCode, undefined);
   assert.equal(cancelled.setup.modelReady, false);
+
+  assert.equal((await setup.start(true, 'global')).status, 'started');
+  const switched = await setup.start(true, 'mainland-cn');
+  assert.equal(switched.setup.userCode, 'ABCD-EFGH');
+  await setup.cancel();
 
   // Allow login to finish and verify immediate invalidation + model readiness + cleared device code.
   await rm(waitFlag, { force: true });
@@ -1398,6 +1455,14 @@ await import(${JSON.stringify(pathToFileURL(mockKimi).href)});
   assert.ok(invalidated >= 1);
   assert.deepEqual((await readFile(regionLog, 'utf8')).trim().split('\n'), [
     'global',
+    'global',
+    'global',
+    'mainland-cn',
     'mainland-cn',
   ]);
+  await writeFile(waitFlag, 'hold');
+  assert.equal((await setup.start()).status, 'started');
+  await setup.dispose();
+  assert.equal((await setup.status()).actionPending, false);
+  assert.equal((await setup.start()).status, 'failed');
 });

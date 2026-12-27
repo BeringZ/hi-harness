@@ -30,6 +30,8 @@ let installCalls = 0;
 let startLoginCalls = 0;
 let lastStartRegion;
 let cancelLoginCalls = 0;
+let holdLogin = false;
+let releaseLogin;
 
 export function isKimiAcceptance(screen, mode) {
   return (
@@ -203,7 +205,14 @@ export function configureKimi(screen, mode) {
       lastStartRegion = options?.region ?? 'mainland-cn';
       kimiLoginRegion = lastStartRegion;
       kimiLoginPending = true;
-      return { status: 'started', setup: setupStatus() };
+      const result = { status: 'started', setup: setupStatus() };
+      if (holdLogin) {
+        holdLogin = false;
+        await new Promise((resolve) => {
+          releaseLogin = resolve;
+        });
+      }
+      return result;
     },
     cancelKimiLogin: async () => {
       cancelLoginCalls += 1;
@@ -272,6 +281,13 @@ export async function verifyKimi(screen, mode, waitFor, changeLanguage, releaseS
     );
     if (!row()?.textContent.includes('kimi login'))
       throw Error('Missing fallback kimi login command');
+    // Reopen and start a new login before the old request responds.
+    holdLogin = true;
+    loginButton.click();
+    await waitFor(() => releaseLogin);
+    row().querySelector('.gd-action').click();
+    await waitFor(() => cancelLoginCalls === 1);
+    row().querySelector('.gd-action').click();
     await changeLanguage('en');
     await waitFor(() => status() === 'Needs sign-in');
     const enLoginButton = await waitFor(() =>
@@ -280,8 +296,12 @@ export async function verifyKimi(screen, mode, waitFor, changeLanguage, releaseS
     enLoginButton.click();
     await waitFor(
       () =>
-        startLoginCalls === 1 && row()?.textContent.includes('Continue sign-in in your browser'),
+        startLoginCalls === 2 && row()?.textContent.includes('Continue sign-in in your browser'),
     );
+    releaseLogin();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    if (cancelLoginCalls !== 1 || !kimiLoginPending)
+      throw Error('Late response cancelled the new login');
     // Complete browser OAuth and verify immediate refresh without restart.
     kimiLoginPending = false;
     kimiSignedIn = true;
@@ -432,6 +452,20 @@ export async function verifyKimi(screen, mode, waitFor, changeLanguage, releaseS
     (await waitFor(() => document.querySelector('.rt-return'))).click();
     await waitFor(() => !inspector() && cancelLoginCalls === 2);
 
+    // Close before start resolves, then simulate a late "started" response.
+    holdLogin = true;
+    (await waitFor(findKimiRow)).click();
+    (
+      await waitFor(() =>
+        findByText('.runtime-inspector[data-kind="kimi"] button:not(:disabled)', '登录 Kimi'),
+      )
+    ).click();
+    await waitFor(() => releaseLogin);
+    (await waitFor(() => document.querySelector('.rt-return'))).click();
+    await waitFor(() => !inspector() && cancelLoginCalls === 3);
+    releaseLogin();
+    await waitFor(() => cancelLoginCalls === 4);
+
     // Reopen drawer, switch language to English, sign in on mainland-cn, and verify immediate refresh.
     (await waitFor(findKimiRow)).click();
     await waitFor(inspector);
@@ -451,7 +485,7 @@ export async function verifyKimi(screen, mode, waitFor, changeLanguage, releaseS
     enSignIn.click();
     await waitFor(
       () =>
-        startLoginCalls === 3 &&
+        startLoginCalls === 4 &&
         lastStartRegion === 'mainland-cn' &&
         inspector()?.textContent.includes('Continue sign-in in your browser') &&
         inspector()?.textContent.includes('ABCD-EFGH') &&

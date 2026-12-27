@@ -1,5 +1,4 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
 import { homedir, hostname, userInfo } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -119,17 +118,7 @@ export function createKimiSetupManager(options: {
   localRuntime: boolean;
   invalidate(): Promise<void>;
 }) {
-  let pending:
-    | {
-        id: number;
-        region: KimiLoginRegion;
-        verificationUrl?: string;
-        userCode?: string;
-        deviceCodeReady: Promise<void>;
-        cancel(): Promise<void>;
-        outcome: Promise<'completed' | 'failed' | 'cancelled'>;
-      }
-    | undefined;
+  let pending: ReturnType<typeof startLoginProcess> | undefined;
   let generation = 0;
   let disposed = false;
   let lastConfirmedReady: boolean | undefined;
@@ -154,6 +143,7 @@ export function createKimiSetupManager(options: {
     if (cachedProbe && cachedProbe.identity === identity && Date.now() < cachedProbe.expiresAt) {
       return cachedProbe.result;
     }
+    const probeGeneration = generation;
     const result = await withPrivateTempDirectory(async (cwd): Promise<ProbeResult> => {
       const harness = createHarness('kimi', {
         cwd,
@@ -173,7 +163,7 @@ export function createKimiSetupManager(options: {
         await harness.dispose();
       }
     }).catch((): ProbeResult => 'failed');
-    if (result === 'ready' || result === 'signed_out') {
+    if (probeGeneration === generation && (result === 'ready' || result === 'signed_out')) {
       cachedProbe = { identity, result, expiresAt: Date.now() + 60_000 };
     }
     return result;
@@ -196,6 +186,7 @@ export function createKimiSetupManager(options: {
     });
     const record: {
       id: number;
+      entry: Entry;
       region: KimiLoginRegion;
       verificationUrl?: string;
       userCode?: string;
@@ -204,6 +195,7 @@ export function createKimiSetupManager(options: {
       outcome: Promise<'completed' | 'failed' | 'cancelled'>;
     } = {
       id,
+      entry,
       region,
       deviceCodeReady,
       cancel: async () => {
@@ -242,7 +234,10 @@ export function createKimiSetupManager(options: {
               : chunk;
           stderrBytes += slice.length;
           stderrBuffer += slice.toString('utf8');
-          const parsed = parseKimiLoginDeviceCode(stderrBuffer);
+          // A pipe chunk can end halfway through a valid-looking URL or code.
+          const parsed = parseKimiLoginDeviceCode(
+            stderrBuffer.slice(0, stderrBuffer.lastIndexOf('\n') + 1),
+          );
           if (parsed.verificationUrl) record.verificationUrl = parsed.verificationUrl;
           if (parsed.userCode) record.userCode = parsed.userCode;
           if (record.verificationUrl && record.userCode) {
@@ -259,13 +254,12 @@ export function createKimiSetupManager(options: {
           await terminateChild(proc, shim.shell);
           return 'cancelled';
         }
-        const exitCode = await Promise.race([
-          once(proc, 'close').then(([code]) => (typeof code === 'number' ? code : 1)),
-          once(proc, 'error').then(() => 1),
-        ]);
+        const exitCode = await new Promise<number>((resolve) => {
+          proc.once('error', () => resolve(1));
+          proc.once('close', (code) => resolve(code ?? 1));
+        });
         clearTimeout(timer);
         stderrBuffer = '';
-        settleDeviceReady();
         cachedProbe = undefined;
         if (aborted || disposed) return 'cancelled';
         if (exitCode === 0) {
@@ -294,7 +288,10 @@ export function createKimiSetupManager(options: {
     const env = await localHarnessEnvironment(process.env);
     const configHome = kimiHomeDir(env);
     const region = pending?.region ?? (await readKimiRegionHint(env));
-    const entry = !disposed ? (entryArg ?? (await options.discover())) : undefined;
+    // Poll the running child even if its executable disappears during an update.
+    const entry = !disposed
+      ? (pending?.entry ?? entryArg ?? (await options.discover()))
+      : undefined;
     if (!entry) {
       return {
         kind: 'kimi',
@@ -374,36 +371,47 @@ export function createKimiSetupManager(options: {
     };
   }
 
-  async function stop() {
-    generation++;
+  let stopping: Promise<void> | undefined;
+  function stop() {
+    if (stopping) return stopping;
     const current = pending;
     if (!current) return;
-    await current.cancel();
-    await current.outcome;
+    stopping = (async () => {
+      try {
+        await current.cancel();
+        await current.outcome;
+      } finally {
+        stopping = undefined;
+      }
+    })();
+    return stopping;
   }
 
   async function start(
     canManage = true,
     requestedRegion?: KimiLoginRegion,
   ): Promise<NativeCliActionResult> {
-    const env = await localHarnessEnvironment(process.env);
-    const region = requestedRegion ?? (await readKimiRegionHint(env));
-    if (pending && pending.region !== region) {
-      await stop();
+    // Reserve the request before any await, including environment and region lookup.
+    if (!canManage || !options.localRuntime || disposed) {
+      return { status: 'failed', setup: await status(canManage) };
     }
-    const startedGeneration = generation;
-    const local = options.localRuntime && !disposed;
-    const entry = local ? await options.discover() : undefined;
-    if (!local || !entry) {
-      return { status: 'failed', setup: await status(canManage, entry) };
-    }
-    if (startedGeneration !== generation) {
-      return { status: 'cancelled', setup: await status(canManage, entry) };
+    const startedGeneration = ++generation;
+    if (stopping) await stopping;
+    const region =
+      requestedRegion ?? (await readKimiRegionHint(await localHarnessEnvironment(process.env)));
+    if (startedGeneration === generation && pending && pending.region !== region) await stop();
+    const entry =
+      startedGeneration === generation ? (pending?.entry ?? (await options.discover())) : undefined;
+    if (startedGeneration !== generation || !entry) {
+      return {
+        status: startedGeneration !== generation ? 'cancelled' : 'failed',
+        setup: await status(canManage, entry),
+      };
     }
     failedAtIdentity = undefined;
     cachedProbe = undefined;
     if (!pending) {
-      pending = startLoginProcess(entry, ++generation, region);
+      pending = startLoginProcess(entry, startedGeneration, region);
     }
     const active = pending;
     const early = await Promise.race([
@@ -411,18 +419,22 @@ export function createKimiSetupManager(options: {
       active.deviceCodeReady.then(() => 'running' as const),
       delay(600, 'running' as const, { ref: false }),
     ]);
-    if (early === 'running') {
-      const currentSetup = await status(canManage, entry);
-      return { status: 'started', setup: { ...currentSetup, actionPending: true } };
+    const setup = await status(canManage, entry);
+    if (startedGeneration !== generation) return { status: 'cancelled', setup };
+    if (early === 'running' && pending === active && setup.actionPending) {
+      return { status: 'started', setup };
     }
-    return { status: early, setup: await status(canManage, entry) };
+    const outcome = await active.outcome;
+    return { status: outcome, setup: setup.actionPending ? await status(canManage, entry) : setup };
   }
 
   return {
     status: (canManage = true) => status(canManage),
     start: (canManage = true, region?: KimiLoginRegion) => start(canManage, region),
     async cancel(canManage = true): Promise<NativeCliActionResult> {
+      if (!canManage) return { status: 'failed', setup: await status(false) };
       const hadPending = Boolean(pending);
+      generation++;
       await stop();
       cachedProbe = undefined;
       failedAtIdentity = undefined;
@@ -431,6 +443,7 @@ export function createKimiSetupManager(options: {
     },
     async dispose() {
       disposed = true;
+      generation++;
       await stop();
     },
   };
