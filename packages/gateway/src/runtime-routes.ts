@@ -210,7 +210,7 @@ export async function routeRuntime(
     if (
       parts.length === 4 &&
       request.method === 'GET' &&
-      supportsGeminiKey &&
+      (supportsGeminiKey || kind === 'kimi') &&
       parts[3] === 'setup' &&
       service.setupStatus
     ) {
@@ -234,14 +234,33 @@ export async function routeRuntime(
         send({});
         return true;
       }
-      if (kind === 'dsh' && parts[3] === 'configure' && service.cancelConfigure) {
-        send(await service.cancelConfigure('dsh'));
+      if (
+        (kind === 'dsh' || kind === 'kimi') &&
+        parts[3] === 'configure' &&
+        service.cancelConfigure
+      ) {
+        send(await service.cancelConfigure(kind));
         return true;
       }
     }
     if (parts.length === 4 && request.method === 'POST') {
       if (kind === 'dsh' && parts[3] === 'configure' && service.startConfigure) {
-        send(await service.startConfigure('dsh'));
+        send(await service.startConfigure(kind));
+        return true;
+      }
+      if (kind === 'kimi' && parts[3] === 'configure' && service.startConfigure) {
+        let region: import('@hi-harness/contracts').KimiLoginRegion | undefined;
+        if (request.headers['content-type']?.startsWith('application/json')) {
+          const value = await input();
+          if (Object.keys(value).some((key) => key !== 'region'))
+            throw new ChannelError('invalid_input');
+          if (value.region !== undefined) {
+            if (value.region !== 'mainland-cn' && value.region !== 'global')
+              throw new ChannelError('invalid_input');
+            region = value.region;
+          }
+        }
+        send(await service.startConfigure(kind, region ? { region } : undefined));
         return true;
       }
       if (supportsGeminiKey && parts[3] === 'configure' && service.configureGemini) {

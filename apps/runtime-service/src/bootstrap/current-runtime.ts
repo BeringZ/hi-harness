@@ -8,6 +8,7 @@ const runtimeLabels: Readonly<Record<string, string>> = {
   gemini: 'Gemini CLI',
   dsh: 'DeepSeek Harness',
   trae: 'TRAE CLI',
+  kimi: 'Kimi Code CLI',
 };
 
 /**
