@@ -139,6 +139,12 @@ OpenCode 2.x 先加载最近的历史消息，向前翻页时再读取更早的�
 
 Claude Code 会沿用服务主机上的登录状态和设置。如需登录，请在服务主机的终端运行 Claude Code 引导面板或详情中显示的命令，再点击**重新检测**。配置就绪后，点击**设为主聊**。
 
+### TRAE CLI
+
+首次设置时，hi harness 会检测服务主机能否用当前配置启动 TRAE CLI。如果没有可用的 CLI，主机管理员可以在首次设置时或**设置 → Runtime** 中点击**安装**。Runtime 会在自己的目录中安装并检测 TRAE CLI 0.226.0，不修改系统 `PATH`。
+
+TRAE CLI 沿用服务主机上 `~/.trae/traecli.toml` 和 `~/.trae/cli/auth.json` 中的登录与配置。如果尚未登录，请在 Runtime 主机的终端运行 TRAE CLI 详情中显示的命令，再点击**重新检测**。如果账号已登录但没有可用的 CLI 模型，请确认组织或套餐包含 TRAE CLI 访问权限。模型选择器保留 CLI 原生的模型和推理档位。默认使用**请求批准**，**完全访问权限**需再次确认。
+
 ### Kimi Code CLI
 
 Kimi Code CLI 通过 `kimi acp` 连接。从 `main` 构建的开发版会优先检测并复用 Runtime 主机 `PATH`（或 `~/.kimi-code/bin`）上已有的 `kimi` 可执行文件，以及为配置显式指定的 `command`。若主机上尚未安装可用的 CLI，主机管理员可在首次引导或**设置 → Runtime** 中点击**安装**，从官方发布源下载经 SHA-256 校验的独立 Kimi Code CLI 二进制文件到 Runtime 托管目录，不修改系统 `PATH`。

@@ -137,6 +137,12 @@ During initial setup, hi harness checks whether the Claude Code profile can star
 
 Claude Code uses the host’s existing sign-in and settings. If you need to sign in, run the command shown in Claude Code’s setup drawer or details on the Runtime host, then select **Check again**. Choose **Set as main** when the profile is ready.
 
+### TRAE CLI
+
+During initial setup, hi harness checks whether the TRAE CLI profile can start on the Runtime host. If no working CLI is available, a host administrator can select **Install** during setup or in **Settings → Runtime**. The Runtime installs and checks a private copy of TRAE CLI 0.226.0 without changing the system `PATH`.
+
+TRAE CLI uses the host’s existing sign-in and configuration in `~/.trae/traecli.toml` and `~/.trae/cli/auth.json`. If you are signed out, run the command shown in TRAE CLI’s details on the Runtime host, then select **Check again**. If the account is signed in but has no CLI models, confirm that the organization or plan includes TRAE CLI access. The model picker keeps the CLI’s native models and reasoning levels. **Request approval** is the default; **Full access** requires confirmation.
+
 ### Kimi Code CLI
 
 Kimi Code CLI uses `kimi acp`. Development builds from `main` detect and reuse an existing `kimi` binary on the Runtime host’s `PATH` (or `~/.kimi-code/bin`) or an explicit `command` configured for the profile. If no working CLI is available, a host administrator can select **Install** during onboarding or in **Settings → Runtime** to download the official standalone Kimi Code CLI binary (verified by SHA-256) into the Runtime’s private tools directory without modifying the system `PATH`.

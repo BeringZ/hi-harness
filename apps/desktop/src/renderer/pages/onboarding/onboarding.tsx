@@ -108,6 +108,7 @@ function needsProfileProbe(kind: RuntimeKind) {
     kind === 'gemini' ||
     kind === 'antigravity' ||
     kind === 'qwen-code' ||
+    kind === 'trae' ||
     kind === 'kimi'
   );
 }
@@ -657,6 +658,7 @@ function AgentSelection({
             'claude-code',
             'dsh',
             'qwen-code',
+            'trae',
             'kimi',
           ]);
         } finally {
@@ -954,6 +956,14 @@ function AgentSelection({
           });
         if (kimiUnavailableKind === 'auth') return t('settings.onboarding.needsSignIn');
         if (signIn) return t('settings.codexAccount.signedOut');
+        if (kind === 'trae' && installed.traeLoginStatus === 'signed_out')
+          return t('settings.codexAccount.signedOut');
+        if (
+          kind === 'trae' &&
+          installed.traeLoginStatus === 'signed_in' &&
+          installed.traeModelStatus === 'unavailable'
+        )
+          return t('settings.harnessSettings.traeNoCliAccess');
         if (missing && estimate) return Math.round(estimate / 1e6) + ' MB';
         if (missing || (isInstallableHarnessKind(kind) && installed[kind] === false))
           return t('settings.onboarding.notInstalled');

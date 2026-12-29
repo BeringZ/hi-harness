@@ -103,6 +103,7 @@ function configureRuntimeProfile(
       | 'opencode'
       | 'gemini'
       | 'qwen-code'
+      | 'trae'
       | 'kimi',
     native: { command?: string; commandArgs?: readonly string[]; env?: NodeJS.ProcessEnv },
     missingCliError = (): Error => new Error('harness_cli_missing'),
@@ -120,7 +121,9 @@ function configureRuntimeProfile(
           ? 'claude'
           : kind === 'qwen-code'
             ? 'qwen'
-            : kind;
+            : kind === 'trae'
+              ? 'traecli'
+              : kind;
     const installations =
       native.command && native.command !== kind && native.command !== commandAlias
         ? undefined
@@ -152,6 +155,7 @@ function configureRuntimeProfile(
       kind === 'claude-code' ||
       kind === 'opencode' ||
       kind === 'qwen-code' ||
+      kind === 'trae' ||
       kind === 'kimi'
         ? { entryIdentity: await acpEntryIdentity(selected, { kind, env: baseEnv }) }
         : {}),
@@ -186,6 +190,7 @@ function configureRuntimeProfile(
             configured.kind === 'antigravity' ||
             configured.kind === 'gemini' ||
             configured.kind === 'qwen-code' ||
+            configured.kind === 'trae' ||
             configured.kind === 'claude-code' ||
             configured.kind === 'dsh' ||
             configured.kind === 'kimi') &&
@@ -193,15 +198,17 @@ function configureRuntimeProfile(
             configured.options.command === configured.kind ||
             (configured.kind === 'antigravity' && configured.options.command === 'agy') ||
             (configured.kind === 'claude-code' && configured.options.command === 'claude') ||
-            (configured.kind === 'qwen-code' && configured.options.command === 'qwen'))),
+            (configured.kind === 'qwen-code' && configured.options.command === 'qwen') ||
+            (configured.kind === 'trae' && configured.options.command === 'traecli'))),
     ...((configured.kind === 'dsh' ||
       configured.kind === 'gemini' ||
       configured.kind === 'qwen-code' ||
+      configured.kind === 'trae' ||
       configured.kind === 'kimi' ||
       openCodeAcp) && {
       deferSessionCreation: true,
     }),
-    ...((openCodeAcp || configured.kind === 'kimi') && {
+    ...((openCodeAcp || configured.kind === 'kimi' || configured.kind === 'trae') && {
       permissionModes: ['ask', 'full'] as const,
       ...(openCodeAcp && { reportsChildSessions: true }),
     }),
@@ -214,6 +221,7 @@ function configureRuntimeProfile(
       configured.kind === 'antigravity' ||
       configured.kind === 'gemini' ||
       configured.kind === 'qwen-code' ||
+      configured.kind === 'trae' ||
       configured.kind === 'claude-code' ||
       configured.kind === 'dsh' ||
       configured.kind === 'kimi' ||
@@ -228,6 +236,7 @@ function configureRuntimeProfile(
     ...(configured.kind === 'antigravity' ? { defaultPermission: 'ask' as const } : {}),
     ...(configured.kind === 'gemini' ||
     configured.kind === 'qwen-code' ||
+    configured.kind === 'trae' ||
     configured.kind === 'kimi'
       ? { defaultPermission: 'ask' as const }
       : {}),
@@ -328,7 +337,8 @@ function configureRuntimeProfile(
     ...(configured.kind === 'codex' ||
     configured.kind === 'dsh' ||
     configured.kind === 'claude-code' ||
-    configured.kind === 'qwen-code'
+    configured.kind === 'qwen-code' ||
+    configured.kind === 'trae'
       ? { artifactRoot: configured.options.cwd }
       : configured.kind === 'opencode'
         ? { artifactRoot: configured.options.directory }
@@ -353,6 +363,7 @@ function configureRuntimeProfile(
           configured.kind === 'antigravity' ||
           configured.kind === 'gemini' ||
           configured.kind === 'qwen-code' ||
+          configured.kind === 'trae' ||
           configured.kind === 'claude-code' ||
           configured.kind === 'dsh' ||
           configured.kind === 'kimi'
@@ -536,7 +547,7 @@ function configureRuntimeProfile(
               ? { shellEnvironment: options.shellEnvironment(structuredClone(trusted)) }
               : {}),
           });
-        else if (config.kind === 'qwen-code') {
+        else if (config.kind === 'qwen-code' || config.kind === 'trae') {
           const { entryIdentity: identity, ...resolved } = await entry(config.kind, config.options);
           entryIdentity = identity;
           harness = createHarness(config.kind, {

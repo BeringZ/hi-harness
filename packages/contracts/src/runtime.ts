@@ -11,6 +11,7 @@ export const runtimeKinds = [
   'gemini',
   'dsh',
   'qwen-code',
+  'trae',
   'kimi',
 ] as const;
 export const installableHarnessKinds = [
@@ -23,6 +24,7 @@ export const installableHarnessKinds = [
   'gemini',
   'dsh',
   'qwen-code',
+  'trae',
   'kimi',
 ] as const;
 export type InstallableHarnessKind = (typeof installableHarnessKinds)[number];
@@ -80,6 +82,12 @@ export type HarnessInstallationStatus = Partial<Record<InstallableHarnessKind, b
   qwenCodeSignInCommand?: string;
   /** Shell command that runs Kimi Code CLI device-code login on the Runtime host. */
   kimiLoginCommand?: string;
+  /** Shell command that signs in to TRAE CLI on the Runtime host. */
+  traeSignInCommand?: string;
+  /** Local TRAE CLI login state on the Runtime host. */
+  traeLoginStatus?: 'signed_in' | 'signed_out' | 'unknown';
+  /** Whether the signed-in TRAE CLI account exposes at least one model. */
+  traeModelStatus?: 'available' | 'unavailable' | 'unknown';
   /** Usable default on the Runtime host, across supported transports. */
   openCodeVersion?: string;
   /** Version of a local OpenCode CLI with a verified ACP connection. */

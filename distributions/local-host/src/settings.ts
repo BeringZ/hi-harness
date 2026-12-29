@@ -411,6 +411,18 @@ export async function writeLaunchConfiguration(
             },
           ]
         : []),
+      ...(selected.includes('trae') &&
+      !additional.some(
+        (profile) => profile.profileId === 'trae' || ('kind' in profile && profile.kind === 'trae'),
+      )
+        ? [
+            {
+              profileId: 'trae',
+              kind: 'trae',
+              cwd: join(directory, 'runtime-workspace'),
+            },
+          ]
+        : []),
       ...(selected.includes('kimi') &&
       !additional.some(
         (profile) => profile.profileId === 'kimi' || ('kind' in profile && profile.kind === 'kimi'),

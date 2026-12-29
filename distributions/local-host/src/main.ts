@@ -55,6 +55,9 @@ async function main(
       harnessKinds,
       kimiLoginCommand,
       qwenCodeSignInCommand,
+      traeLoginStatus,
+      traeModelStatus,
+      traeSignInCommand,
     } = await import('@hi-harness/runtime-service/harness-installations');
     const installations = createHarnessInstallations(directory, resources);
     // Codex has its own parallel account scan. All other rows use the same
@@ -70,6 +73,12 @@ async function main(
           status.claudeCodeLoginCommand = claudeCodeLoginCommand(entry);
         if (kind === 'qwen-code' && entry)
           status.qwenCodeSignInCommand = qwenCodeSignInCommand(entry);
+        if (kind === 'trae' && entry) {
+          status.traeSignInCommand = traeSignInCommand(entry);
+          status.traeLoginStatus = await traeLoginStatus(entry);
+          status.traeModelStatus =
+            status.traeLoginStatus === 'signed_in' ? await traeModelStatus(entry) : 'unknown';
+        }
         if (kind === 'kimi' && entry) status.kimiLoginCommand = kimiLoginCommand(entry);
       }),
     );

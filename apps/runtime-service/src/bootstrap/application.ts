@@ -9,6 +9,9 @@ import {
   kimiLoginCommand,
   openCodeTransport,
   qwenCodeSignInCommand,
+  traeLoginStatus,
+  traeModelStatus,
+  traeSignInCommand,
   harnessKinds,
   installPluginPackage,
   latestPluginRelease,
@@ -2694,6 +2697,9 @@ async function startWithProvider(
                 content: item.content,
                 ...(item.confidence === undefined ? {} : { confidence: item.confidence }),
                 memoryId: item.memoryId,
+                revision: item.revision,
+                headingPath: item.headingPath,
+                sourceSpan: item.sourceSpan,
                 ...(occurredAt ? { occurredAt: occurredAt.slice(0, 10) } : {}),
               };
             }),
@@ -2950,6 +2956,7 @@ async function startWithProvider(
                 kind === 'claude-code' ||
                 kind === 'opencode' ||
                 kind === 'qwen-code' ||
+                kind === 'trae' ||
                 kind === 'kimi'
               )
                 await nativeRuntime?.runtimes.invalidateManagedEntry(
@@ -2963,6 +2970,12 @@ async function startWithProvider(
                 status.claudeCodeLoginCommand = claudeCodeLoginCommand(entry);
               if (kind === 'qwen-code' && entry && canManage)
                 status.qwenCodeSignInCommand = qwenCodeSignInCommand(entry);
+              if (kind === 'trae' && entry && canManage) {
+                status.traeSignInCommand = traeSignInCommand(entry);
+                status.traeLoginStatus = await traeLoginStatus(entry);
+                status.traeModelStatus =
+                  status.traeLoginStatus === 'signed_in' ? await traeModelStatus(entry) : 'unknown';
+              }
               if (kind === 'kimi' && entry && canManage)
                 status.kimiLoginCommand = kimiLoginCommand(entry);
               if (kind === 'opencode' && entry?.version && !entry.unsupportedOpenCode) {
@@ -2980,6 +2993,11 @@ async function startWithProvider(
           const before = kind === 'codex' ? await installs.discover(kind) : undefined;
           const entry = await installs.install(kind);
           if (kind === 'claude-code' || kind === 'kimi')
+            await nativeRuntime?.runtimes.invalidateManagedEntry(
+              kind,
+              await acpEntryIdentity(entry, { kind }),
+            );
+          else if (kind === 'trae')
             await nativeRuntime?.runtimes.invalidateManagedEntry(
               kind,
               await acpEntryIdentity(entry, { kind }),
