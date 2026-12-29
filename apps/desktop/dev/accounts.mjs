@@ -233,6 +233,8 @@ export function desktopAccounts(
     const geminiInstall = method === 'POST' && path === '/v1/harness-installations/gemini/install';
     const qwenInstall = method === 'POST' && path === '/v1/harness-installations/qwen-code/install';
     const traeInstall = method === 'POST' && path === '/v1/harness-installations/trae/install';
+    const workBuddyInstall =
+      method === 'POST' && path === '/v1/harness-installations/workbuddy/install';
     const kimiInstall = method === 'POST' && path === '/v1/harness-installations/kimi/install';
     const claudeInstall =
       method === 'POST' && path === '/v1/harness-installations/claude-code/install';
@@ -244,7 +246,8 @@ export function desktopAccounts(
       qwenInstall ||
       traeInstall ||
       kimiInstall ||
-      claudeInstall
+      claudeInstall ||
+      workBuddyInstall
         ? postCliInstall
         : fetch;
     const response = await send(new URL(path, connection.url), {
@@ -791,15 +794,15 @@ export function desktopAccounts(
                 '/v1/harness-installations/codex?view=selected',
               ].includes(target)) ||
             (request.method === 'GET' &&
-              /^\/v1\/harness-installations\/(?:(?:pi|codex|openclaw|opencode|antigravity|gemini|qwen-code|trae|claude-code|dsh|kimi)\/status|(?:dsh|gemini|antigravity|opencode|kimi)\/setup)$/.test(
+              /^\/v1\/harness-installations\/(?:(?:pi|codex|openclaw|opencode|antigravity|gemini|qwen-code|trae|claude-code|dsh|workbuddy|kimi)\/status|(?:dsh|gemini|antigravity|opencode|workbuddy|kimi)\/setup)$/.test(
                 target,
               )) ||
             (request.method === 'POST' &&
-              /^\/v1\/harness-installations\/(?:(?:pi|codex|openclaw|opencode|antigravity|gemini|qwen-code|trae|claude-code|dsh|kimi)\/install(?:\/cancel)?|(?:dsh|gemini|antigravity|kimi)\/configure|(?:dsh|kimi)\/configure\/cancel|(?:openclaw|opencode)\/connect)$/.test(
+              /^\/v1\/harness-installations\/(?:(?:pi|codex|openclaw|opencode|antigravity|gemini|qwen-code|trae|claude-code|dsh|workbuddy|kimi)\/install(?:\/cancel)?|(?:dsh|gemini|antigravity|workbuddy|kimi)\/configure|(?:dsh|workbuddy|kimi)\/configure\/cancel|(?:openclaw|opencode)\/connect)$/.test(
                 target,
               )) ||
             (request.method === 'GET' &&
-              /^\/v1\/runtime-profiles(?:\?(?:kind=(?:pi|codex|openclaw|opencode|antigravity|gemini|qwen-code|trae|dsh|claude-code|kimi)(?:&view=(?:main|selection)(?:&profileId=[a-zA-Z0-9_-]{1,100})?)?|view=(?:main|selection)(?:&profileId=[a-zA-Z0-9_-]{1,100})?)|\/[a-zA-Z0-9_-]+\/(?:models|sidechat-permission))?$/.test(
+              /^\/v1\/runtime-profiles(?:\?(?:kind=(?:pi|codex|openclaw|opencode|antigravity|gemini|qwen-code|trae|dsh|workbuddy|claude-code|kimi)(?:&view=(?:main|selection)(?:&profileId=[a-zA-Z0-9_-]{1,100})?)?|view=(?:main|selection)(?:&profileId=[a-zA-Z0-9_-]{1,100})?)|\/[a-zA-Z0-9_-]+\/(?:models|sidechat-permission))?$/.test(
                 target,
               )) ||
             (request.method === 'POST' &&

@@ -9,6 +9,7 @@ export const runtimeKinds = [
   'claude-code',
   'antigravity',
   'gemini',
+  'workbuddy',
   'dsh',
   'qwen-code',
   'trae',
@@ -22,6 +23,7 @@ export const installableHarnessKinds = [
   'claude-code',
   'antigravity',
   'gemini',
+  'workbuddy',
   'dsh',
   'qwen-code',
   'trae',
@@ -97,7 +99,7 @@ export type HarnessInstallationStatus = Partial<Record<InstallableHarnessKind, b
 };
 export type KimiLoginRegion = 'mainland-cn' | 'global';
 export interface NativeCliSetupStatus {
-  kind: 'kimi' | 'dsh' | 'gemini' | 'antigravity';
+  kind: 'workbuddy' | 'kimi' | 'dsh' | 'gemini' | 'antigravity';
   installed: boolean;
   /** Whether provider/credentials are configured in the Runtime environment. */
   providerConfigured?: boolean;
@@ -127,6 +129,8 @@ export interface NativeCliSetupStatus {
 }
 export interface NativeCliActionResult {
   status: 'completed' | 'cancelled' | 'started' | 'failed';
+  /** One-time sign-in URL, returned only to the administrator initiating login. */
+  authorizationUrl?: string;
   setup: NativeCliSetupStatus;
 }
 export function isInstallableHarnessKind(

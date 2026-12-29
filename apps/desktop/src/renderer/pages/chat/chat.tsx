@@ -6,7 +6,7 @@ import { ForkIcon, useSidechatFork } from './sidechat-fork.js';
 import { SpeechInput } from './speech-input.js';
 import { selectRuntimeModel } from '@hi-harness/contracts/model';
 import type { MessageKey } from '../../i18n/locale-messages.js';
-import { failureMessages } from '../../i18n/runtime-failures.js';
+import { failureMessages, workBuddyFailures } from '../../i18n/runtime-failures.js';
 import {
   appendDraftText,
   applyPrefill,
@@ -3836,7 +3836,11 @@ export function ChatView({
                   ? chat.failureReason === 'model_authorization_failed' && chat.kind === 'kimi'
                     ? t('desktop.chat.kimiAuthorization')
                     : Object.hasOwn(failureMessages, chat.failureReason)
-                      ? t(failureMessages[chat.failureReason])
+                      ? t(
+                          (chat.kind === 'workbuddy'
+                            ? workBuddyFailures[chat.failureReason]
+                            : undefined) ?? failureMessages[chat.failureReason],
+                        )
                       : undefined
                   : chat.status === 'failed'
                     ? t('desktop.chat.runFailedHint')
@@ -4106,6 +4110,7 @@ export function ChatView({
                   'gemini',
                   'qwen-code',
                   'trae',
+                  'workbuddy',
                 ].includes(chat.kind) ||
                   (chat.kind === 'opencode' && !!chat.permission)) && (
                   <PermissionMenu

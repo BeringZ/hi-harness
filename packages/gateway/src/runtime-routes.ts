@@ -210,7 +210,7 @@ export async function routeRuntime(
     if (
       parts.length === 4 &&
       request.method === 'GET' &&
-      (supportsGeminiKey || kind === 'kimi') &&
+      (supportsGeminiKey || kind === 'workbuddy' || kind === 'kimi') &&
       parts[3] === 'setup' &&
       service.setupStatus
     ) {
@@ -235,7 +235,7 @@ export async function routeRuntime(
         return true;
       }
       if (
-        (kind === 'dsh' || kind === 'kimi') &&
+        (kind === 'dsh' || kind === 'workbuddy' || kind === 'kimi') &&
         parts[3] === 'configure' &&
         service.cancelConfigure
       ) {
@@ -244,7 +244,11 @@ export async function routeRuntime(
       }
     }
     if (parts.length === 4 && request.method === 'POST') {
-      if (kind === 'dsh' && parts[3] === 'configure' && service.startConfigure) {
+      if (
+        (kind === 'dsh' || kind === 'workbuddy') &&
+        parts[3] === 'configure' &&
+        service.startConfigure
+      ) {
         send(await service.startConfigure(kind));
         return true;
       }

@@ -575,7 +575,7 @@ export function createChatClient(transport: ChatTransport, options?: { includeEv
       request<import('@hi-harness/contracts').OpenCodeSetupStatus>(
         '/v1/harness-installations/opencode/setup',
       ),
-    harnessSetupStatus: (kind: 'kimi' | 'dsh' | 'gemini' | 'antigravity') =>
+    harnessSetupStatus: (kind: 'workbuddy' | 'kimi' | 'dsh' | 'gemini' | 'antigravity') =>
       request<import('@hi-harness/contracts').NativeCliSetupStatus>(
         '/v1/harness-installations/' + kind + '/setup',
       ),
@@ -587,6 +587,18 @@ export function createChatClient(transport: ChatTransport, options?: { includeEv
         '/v1/harness-installations/' + kind + '/configure',
         'POST',
         input,
+      ),
+    startWorkBuddyLogin: () =>
+      request<import('@hi-harness/contracts').NativeCliActionResult>(
+        '/v1/harness-installations/workbuddy/configure',
+        'POST',
+        {},
+      ),
+    cancelWorkBuddyLogin: () =>
+      request<import('@hi-harness/contracts').NativeCliActionResult>(
+        '/v1/harness-installations/workbuddy/configure/cancel',
+        'POST',
+        {},
       ),
     startKimiLogin: (options?: { region?: import('@hi-harness/contracts').KimiLoginRegion }) =>
       request<import('@hi-harness/contracts').NativeCliActionResult>(

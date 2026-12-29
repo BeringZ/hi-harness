@@ -1,6 +1,6 @@
 # Runtime support
 
-hi harness v1.3.0 includes eight harness drivers. OpenCode 1.x and 2.x share one driver. Development builds from `main` also add Qwen Code (`qwen`), TRAE CLI (`traecli`), and Kimi Code CLI (`kimi`). Choose any configured harness for Main Chat once you’ve set it up.
+hi harness v1.3.0 includes eight harness drivers. OpenCode 1.x and 2.x share one driver. Development builds from `main` also add Qwen Code (`qwen`), TRAE CLI (`traecli`), Kimi Code CLI (`kimi`), and WorkBuddy. Choose any configured harness for Main Chat once you’ve set it up.
 
 ![hi bot and the harnesses you can use for Main Chat.](../assets/readme/hero-en.webp)
 
@@ -26,6 +26,7 @@ Driver selection makes a runtime available for configuration. Its live capabilit
 | Gemini CLI             | `gemini` with an existing CLI sign-in or a Gemini API key.                                                     | `packages/harness-driver-gemini`      |
 | Qwen Code              | The `qwen` CLI with an existing provider configuration or sign-in.                                             | `packages/harness-driver-qwen-code`   |
 | TRAE CLI               | The `traecli` CLI with an existing sign-in and organization CLI access.                                        | `packages/harness-driver-trae`        |
+| WorkBuddy              | A compatible CLI signed in to WorkBuddy on a local, single-account Runtime.                                    | `packages/harness-driver-workbuddy`   |
 | Kimi Code CLI          | An existing or Runtime-managed `kimi` CLI with an authenticated Kimi account.                                  | `packages/harness-driver-kimi`        |
 
 See the [v1.3.0 driver list](https://github.com/hi-harness/hi-harness/blob/v1.3.0/distributions/public/harness.build.json). For a custom build, check `distributions/public/harness.build.json` in your checkout.
@@ -33,6 +34,10 @@ See the [v1.3.0 driver list](https://github.com/hi-harness/hi-harness/blob/v1.3.
 ## TRAE CLI
 
 Development builds from `main` add the TRAE CLI driver (`packages/harness-driver-trae`) over ACP (`traecli acp serve`). TRAE CLI reuses the sign-in and configuration in `~/.trae/traecli.toml` and `~/.trae/cli/auth.json`. Run `traecli login` on the Runtime host to sign in. The Runtime can install a private copy of TRAE CLI 0.226.0 without changing the system `PATH`.
+
+## WorkBuddy
+
+The WorkBuddy driver (`packages/harness-driver-workbuddy`) uses a compatible HTTP ACP CLI. The Runtime checks its managed installation, the WorkBuddy desktop bundle and commands on the host PATH. Discovery checks the protocol and Chinese sign-in method without starting login. If the CLI lacks the requested `auto` or `fullAccess` mode, the driver requires `default` and handles approval requests through the host. The driver checks the effective mode again before sending a prompt. If the CLI cannot confirm a mode change, the turn stops. Use a private, single-account Runtime with local management access. The CLI owns its sign-in and native sessions. See [Set up WorkBuddy](../guides/runtime-model.md#workbuddy).
 
 ## Antigravity and Gemini CLI credentials
 

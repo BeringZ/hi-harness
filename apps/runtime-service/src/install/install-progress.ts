@@ -27,6 +27,7 @@ export const estimatedBytes = {
   trae: 197_745_345,
   kimi: 61_957_754,
   dsh: 308_000_000,
+  workbuddy: 113_119_804,
   node: 47_440_849,
 } satisfies Record<InstallableHarnessKind | 'node', number>;
 
